@@ -30,6 +30,8 @@ export interface LandmarkBuilt {
   interact?: THREE.Vector3;
   /** per-frame animation hook */
   update?(dt: number, time: number): void;
+  /** walkable surface height at a world x/z (e.g. Kenan's stands), or null where it has none */
+  groundAt?(x: number, z: number): number | null;
   /** named sub-objects quests can animate (e.g. the bell) */
   parts?: Record<string, THREE.Object3D>;
 }

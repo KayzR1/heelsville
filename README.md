@@ -2,7 +2,7 @@
 
 A browser-playable 3D sim of UNC Chapel Hill's campus, built from real OpenStreetMap data, with real building heights (Overture Maps) and real terrain elevation (AWS Terrain Tiles / USGS 3DEP).
 
-**Status:** Checkpoint 2, the campus look plus all 13 hand-modeled landmarks (debug map camera; gameplay comes next). Story counts in `scripts/data/building-stories.json` are hand-curated; corrections welcome. The full README comes at the end of the build.
+**Status:** Checkpoint 3, walk the campus in third person (WASD, drag to look, wheel zoom, Space jump, Shift sprint; `?debug` shows fps). Story counts in `scripts/data/building-stories.json` are hand-curated; corrections welcome. The full README comes at the end of the build.
 
 ```bash
 npm install

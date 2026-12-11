@@ -32,3 +32,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #e9c9a4; ove
   background: rgba(255,255,255,0.8); padding: 6px 10px; border-radius: 8px; font: 12px ui-monospace, monospace; white-space: pre;
   pointer-events: none;
 }
+.hint {
+  position: absolute; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%);
+  background: rgba(19, 41, 75, 0.78); color: #fff; font-size: 13px; font-weight: 600;
+  padding: 7px 14px; border-radius: 99px; white-space: nowrap; pointer-events: none;
+  border-bottom: 2px solid var(--blue);
+}

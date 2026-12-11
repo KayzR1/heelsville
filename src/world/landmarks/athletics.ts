@@ -29,7 +29,7 @@ export const kenanStadium: LandmarkDef = {
   id: 'kenanStadium',
   title: 'Kenan Stadium',
   fact: 'Opened in 1927 and tucked into a wooded ravine, Kenan seats about 50,500 for Carolina football.',
-  plan({ terrain }, named) {
+  plan({ terrain, campus }, named) {
     if (!named?.fp) return null;
     const f = Frame.fromFootprint(named.fp);
     const a0 = 54.9 + 9, b0 = 24.4 + 9; // field + sideline
@@ -56,7 +56,15 @@ export const kenanStadium: LandmarkDef = {
     return {
       anchor: { x: f.cx, z: f.cz },
       radius: Math.max(a1, b1) + 25,
-      replaceInside: named.fp,
+      // anything mapped as a building that reaches into the bowl (stand sections, concourse pieces)
+      replaces: campus.buildings.filter((b) => {
+        for (let i = 0; i < b.p.length; i += 2) {
+          const [u, v] = f.toLocal(b.p[i], b.p[i + 1]);
+          if (ringParam(u, v) < 0.97) return true;
+        }
+        return false;
+      }).map((b) => b.id),
+      replaceInside: outline,
       flatten: [{ poly: f.rect(-a0 - 6, -b0 - 6, a0 + 6, b0 + 6), height: fieldY, feather: 30 }],
       clearTrees: [{ x: f.cx, z: f.cz, r: Math.max(a1, b1) + 6 }],
       // Kenan sits in a ravine: keep the ground just under the seats, and shape an embankment
@@ -66,11 +74,11 @@ export const kenanStadium: LandmarkDef = {
         t.reshape(f.cx - R, f.cz - R, f.cx + R, f.cz + R, (x, z, h) => {
           const [u, v] = f.toLocal(x, z);
           const s = ringParam(u, v);
-          if (s > 2) return h;
+          if (s > 2.3) return h;
           if (s <= 1) return Math.min(h, s <= 0 ? fieldY : fieldY + wall0 + (H - wall0) * s - 1.4);
-          // outside the rim: an embankment that meets the parapet and eases back into the hillside
-          const w = THREE.MathUtils.smoothstep(s, 1, 2);
-          return THREE.MathUtils.lerp(fieldY + H - 1.2, h, w);
+          // outside the rim: a flat concourse at parapet height, then an embankment easing into the hillside
+          const w = THREE.MathUtils.smoothstep(s, 1.3, 2.3);
+          return THREE.MathUtils.lerp(fieldY + H + 1.15, h, w); // flush with the parapet: the rim is a walkway
         });
       },
       build(ctx) {
@@ -126,8 +134,17 @@ export const kenanStadium: LandmarkDef = {
         field.name = 'kenan-field';
         const obj = f.place(new THREE.Group().add(bowl, field), fieldY);
 
-        const colliders: Collider[] = [{ poly: outline, bottom: fieldY - 12, top: fieldY + H + 1.2 }];
-        return { object: obj, colliders };
+        // the bowl is walkable: the field, a 1.8 m front wall, then seats rising to the rim
+        const colliders: Collider[] = [];
+        const groundAt = (x: number, z: number) => {
+          const [u, v] = f.toLocal(x, z);
+          const s = ringParam(u, v);
+          if (s > 1.3) return null;
+          if (s < 0) return fieldY;
+          if (s > 0.985) return fieldY + H + 1.2; // parapet top + concourse (covers the terrain grid's dip)
+          return fieldY + wall0 + (H - wall0) * s;
+        };
+        return { object: obj, colliders, groundAt };
       },
     };
   },

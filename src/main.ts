@@ -1,0 +1,93 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import './ui/ui.css';
+import { loadCampus } from './world/loadCampus';
+import { World } from './world/World';
+
+/**
+ * Checkpoint 1: raw campus viewer (terrain + ground paint + extruded OSM
+ * buildings) with a debug map camera and landmark anchor labels.
+ */
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const ui = document.getElementById('ui')!;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+const loading = document.createElement('div');
+loading.className = 'loading';
+loading.innerHTML = '<div><div>Loading Heelsville…</div><div class="bar"><i></i></div></div>';
+document.body.appendChild(loading);
+const bar = loading.querySelector('i')!;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = !isTouch;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 6000);
+
+const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => (bar.style.width = `${f * 100}%`));
+const world = new World(loaded, scene, {
+  groundTexSize: isTouch ? 2048 : 4096,
+  terrainStep: isTouch ? 2 : 1,
+  shadows: !isTouch,
+  anisotropy: renderer.capabilities.getMaxAnisotropy(),
+});
+loading.remove();
+
+// camera: start looking at the Old Well from the south-east
+const well = world.campus.named.oldWell ?? { x: 0, z: 0 };
+const wy = world.terrain.heightAt(well.x, well.z);
+camera.position.set(well.x + 380, wy + 320, well.z + 420);
+const controls = new MapControls(camera, canvas);
+controls.target.set(well.x, wy, well.z);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.48;
+controls.minDistance = 20;
+controls.maxDistance = 2500;
+controls.update();
+
+// landmark anchor labels (to verify OSM placement)
+const labels: { el: HTMLDivElement; p: THREE.Vector3 }[] = [];
+const addLabel = (text: string, x: number, z: number) => {
+  const el = document.createElement('div');
+  el.className = 'debug-label';
+  el.textContent = text;
+  ui.appendChild(el);
+  labels.push({ el, p: new THREE.Vector3(x, world.terrain.heightAt(x, z) + 25, z) });
+};
+for (const [id, f] of Object.entries(world.campus.named)) addLabel(`${f.name} (${id})`, f.x, f.z);
+for (const [id, p] of Object.entries(world.campus.places)) addLabel(id === 'franklinColumbia' ? 'Franklin St & Columbia St' : id, p.x, p.z);
+
+const hud = document.createElement('div');
+hud.className = 'debug-hud';
+ui.appendChild(hud);
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+const v = new THREE.Vector3();
+let frames = 0, last = performance.now(), fps = 0;
+renderer.setAnimationLoop(() => {
+  controls.update();
+  world.followSun(controls.target);
+  renderer.render(scene, camera);
+  for (const l of labels) {
+    v.copy(l.p).project(camera);
+    const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+    l.el.style.display = vis ? '' : 'none';
+    if (vis) l.el.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  }
+  frames++;
+  const now = performance.now();
+  if (now - last > 500) {
+    fps = (frames * 1000) / (now - last); frames = 0; last = now;
+    const i = renderer.info.render;
+    hud.textContent = `${fps.toFixed(0)} fps  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${world.campus.buildings.length} buildings · ${world.campus.meta.source.includes('mail.ru') ? 'Overpass' : 'OSM'} data`;
+  }
+});
+(window as unknown as { __hv: unknown }).__hv = { world, camera, controls, renderer, scene };

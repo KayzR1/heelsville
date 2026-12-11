@@ -19,7 +19,7 @@ export const wilsonLibrary: LandmarkDef = {
     return simplePlan(named, f, 32, (ctx) => {
       const g = ctx.terrain.meanUnder(named.fp!);
       const gb = new GeoBuilder();
-      const H = 17;
+      const H = 14; // the dome tops out about 85 ft (26 m) above the quad
       block(gb, { hl: f.hl, hw: f.hw, y0: -1.5, h: H + 1.5, wall: STONE, trim: WHITE, roofColor: '#7d776f' });
       // front portico: columns + entablature + attic, wide steps
       const pw = Math.min(f.hl * 1.3, 28), z = -f.hw - 2.6;
@@ -30,11 +30,11 @@ export const wilsonLibrary: LandmarkDef = {
       // central dome on a drum
       const r = Math.min(f.hw * 0.55, 10);
       cyl(gb, 0, H, 0, r * 1.06, r * 1.06, 1.0, 32, WHITE);
-      cyl(gb, 0, H + 1, 0, r, r, 4.2, 32, STONE);
-      dome(gb, 0, H + 5.2, 0, r * 1.03, 0.78, DOME_STONE, 32);
-      lathe(gb, 0, H + 5.2 + r * 0.8, 0, [[1.3, 0], [1.3, 1.6], [1.5, 1.8], [0.9, 2.6], [0.1, 3.4]], 12, WHITE);
+      cyl(gb, 0, H + 1, 0, r, r, 26 - H - 1 - r * 0.8, 32, STONE);
+      dome(gb, 0, 26 - r * 0.8, 0, r * 1.03, 0.78, DOME_STONE, 32);
+      lathe(gb, 0, 26 - 0.2, 0, [[1.1, 0], [1.1, 1.2], [1.3, 1.35], [0.7, 1.9], [0.1, 2.4]], 12, WHITE);
       const obj = f.place(new THREE.Group().add(toMesh(gb, ctx, 'landmark:wilsonLibrary')), g);
-      return { object: obj, colliders: [{ poly: f.rect(-f.hl, -f.hw - 4.5, f.hl, f.hw), bottom: g - 1, top: g + H + 5 }] };
+      return { object: obj, colliders: [{ poly: f.rect(-f.hl, -f.hw - 4.5, f.hl, f.hw), bottom: g - 1, top: g + 26 }] };
     });
   },
 };

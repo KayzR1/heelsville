@@ -4,6 +4,8 @@ import { PALETTE } from '../../game/config';
 
 const WHITE = '#f3efe6';
 const SLATE = '#4a4c52';
+/** new unsealed copper roof and cupola (2026), still shiny reddish-brown */
+const COPPER = '#a85a3c';
 
 /** South Building: 3-story brick, hipped slate roof, pedimented portico facing the Old Well, bell cupola. */
 export const southBuilding: LandmarkDef = {
@@ -17,7 +19,7 @@ export const southBuilding: LandmarkDef = {
       const g = ctx.terrain.meanUnder(named.fp!);
       const gb = new GeoBuilder();
       const H = 13.5;
-      const top = block(gb, { hl: f.hl, hw: f.hw, y0: -1, h: H + 1, wall: PALETTE.brick, trim: WHITE, roof: 'hipped', roofColor: SLATE, roofRise: Math.min(5, f.hw * 0.55) });
+      const top = block(gb, { hl: f.hl, hw: f.hw, y0: -1, h: H + 1, wall: PALETTE.brick, trim: WHITE, roof: 'hipped', roofColor: COPPER, roofRise: Math.min(5, f.hw * 0.55) });
       // front portico on local -z
       const pw = Math.min(14, f.hl * 1.1), z = -f.hw - 1.6;
       box(gb, 0, -1, z + 0.6, pw + 2, 1.5, 4.2, '#d8d2c6'); // stoop
@@ -27,7 +29,7 @@ export const southBuilding: LandmarkDef = {
       // second, flatter pediment on the back (Polk Place side) as engaged pilasters
       colonnade(gb, -pw / 2, f.hw + 0.35, pw / 2, f.hw + 0.35, 0.5, 4, H - 1.5, 0.3, WHITE);
       pediment(gb, 0, H - 0.4, f.hw + 0.45, pw + 0.8, 0.9, 2.6, WHITE);
-      cupola(gb, 0, top + Math.min(5, f.hw * 0.55) - 1.4, 0, 1.5, 7, WHITE, SLATE);
+      cupola(gb, 0, top + Math.min(5, f.hw * 0.55) - 1.4, 0, 1.5, 7, WHITE, COPPER);
       const obj = f.place(new THREE.Group().add(toMesh(gb, ctx, 'landmark:southBuilding')), g);
       return { object: obj, colliders: [{ poly: f.rect(-f.hl, -f.hw - 3.3, f.hl, f.hw), bottom: g - 1, top: g + top }] };
     });

@@ -4,6 +4,8 @@ import { ringArea } from '../buildings';
 
 const WHITE = '#f3efe6';
 const STONE = '#d9d3c7';
+/** the dome is copper, long since weathered to a blue-green patina */
+const PATINA = '#7fae9c';
 
 /**
  * Old Well: a small open rotunda of white Doric columns on a round plinth,
@@ -40,9 +42,9 @@ export const oldWell: LandmarkDef = {
         cyl(gb, 0, y0 + colH + 0.55, 0, colR + 0.55, colR + 0.5, 0.12, 24, WHITE);
         // ogee dome + finial
         const d = colR + 0.45, yD = y0 + colH + 0.67;
-        lathe(gb, 0, yD, 0, [[d, 0], [d * 0.96, 0.35], [d * 0.82, 0.9], [d * 0.58, 1.55], [d * 0.32, 2.05], [d * 0.12, 2.3], [0.01, 2.36]], 24, WHITE, true);
-        lathe(gb, 0, yD + 2.3, 0, [[0.22, 0], [0.32, 0.18], [0.18, 0.42], [0.26, 0.62], [0.05, 0.95], [0.01, 1.0]], 10, WHITE, true);
-        // fountain: pedestal + bowl
+        lathe(gb, 0, yD, 0, [[d, 0], [d * 0.96, 0.35], [d * 0.82, 0.9], [d * 0.58, 1.55], [d * 0.32, 2.05], [d * 0.12, 2.3], [0.01, 2.36]], 24, PATINA, true);
+        lathe(gb, 0, yD + 2.3, 0, [[0.22, 0], [0.32, 0.18], [0.18, 0.42], [0.26, 0.62], [0.05, 0.95], [0.01, 1.0]], 10, PATINA, true);
+        // marble drinking fountain in the center
         lathe(gb, 0, y0, 0, [[0.5, 0], [0.32, 0.2], [0.26, 0.65], [0.55, 0.8], [0.62, 0.95], [0.5, 0.97]], 14, STONE, true);
         box(gb, 0, y0 + 0.95, -0.35, 0.08, 0.25, 0.08, '#9c9a94');
         const mesh = toMesh(gb, ctx, 'landmark:oldWell');

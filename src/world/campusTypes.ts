@@ -10,13 +10,14 @@ export interface CampusBuilding {
   n?: string; // name
   h: number; // roof height (m)
   mh?: number; // min_height (m)
-  hs: 't' | 'o' | 'l' | 'd'; // height source: OSM tag | Overture | levels | default
+  hs: 't' | 'l' | 'c' | 'o' | 'd'; // height source: OSM height | OSM levels | curated stories | Overture | type/size default
   p: Flat; // outer ring, CCW, not closed
   holes?: Flat[];
   t?: string; // OSM building=* value when not "yes"
   col?: string; // building:colour
   rcol?: string; // roof:colour
   roof?: string; // roof:shape when not flat
+  open?: 1; // open-sided structure: roof on posts (canopy, shelter, Old Well)
 }
 
 export interface CampusPoi {
@@ -32,10 +33,12 @@ export interface CampusRoad {
   c: RoadClass;
   w: number; // width (m)
   n?: string;
+  br?: 1; // bridge
+  x?: 1; // crossing (zebra)
   p: Flat; // polyline
 }
 
-export type AreaKind = 'grass' | 'park' | 'pitch' | 'wood' | 'water' | 'parking' | 'plaza' | 'track';
+export type AreaKind = 'grass' | 'park' | 'pitch' | 'wood' | 'water' | 'parking' | 'plaza' | 'track' | 'asphalt';
 export interface CampusArea {
   k: AreaKind;
   p: Flat;

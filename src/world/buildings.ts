@@ -1,14 +1,29 @@
 import * as THREE from 'three';
-import type { CampusBuilding } from './campusTypes';
+import type { Campus, CampusBuilding } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
 import { mulberry32 } from './groundTexture';
 
+/** Facade style, read by the building shader (wallUv.w). */
+export const enum WallStyle {
+  Plain = 0,
+  Campus = 1,
+  House = 2,
+  Parking = 3,
+  Storefront = 4,
+}
+
+export type BuildingKind = 'campus' | 'house' | 'commercial' | 'hospital' | 'parking' | 'grandstand' | 'shed' | 'open';
+
 export interface PlacedBuilding {
   b: CampusBuilding;
+  kind: BuildingKind;
   base: number; // world y of the wall bottom
-  top: number; // world y of the roof
+  top: number; // world y of the eave / flat roof
+  area: number;
 }
+
+const HOUSE_TYPES = /^(house|residential|detached|semidetached_house|terrace|bungalow|garage)$/;
 
 function safeColor(css: string | undefined, fallback: string): THREE.Color {
   if (css) {
@@ -19,15 +34,49 @@ function safeColor(css: string | undefined, fallback: string): THREE.Color {
   return new THREE.Color(fallback);
 }
 
-/** Pre-compute where each building sits on the hills. */
-export function placeBuildings(list: CampusBuilding[], terrain: Terrain): PlacedBuilding[] {
+export function ringArea(p: number[]): number {
+  let a = 0;
+  for (let i = 0, n = p.length / 2, j = n - 1; i < n; j = i++) a += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1];
+  return Math.abs(a / 2);
+}
+
+export function pointInRing(x: number, z: number, p: number[]): boolean {
+  let inside = false;
+  for (let i = 0, n = p.length / 2, j = n - 1; i < n; j = i++) {
+    const xi = p[i * 2], zi = p[i * 2 + 1], xj = p[j * 2], zj = p[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function classify(b: CampusBuilding, area: number, hasShop: boolean): BuildingKind {
+  if (b.open) return 'open';
+  if (b.t === 'grandstand') return 'grandstand';
+  if (b.t === 'parking') return 'parking';
+  if (b.t === 'hospital') return 'hospital';
+  if (b.t && HOUSE_TYPES.test(b.t)) return 'house';
+  if (b.t === 'shed' || b.t === 'kiosk' || b.t === 'hut' || area < 40) return 'shed';
+  if (hasShop || b.t === 'commercial' || b.t === 'retail') return 'commercial';
+  // small unnamed, default-height buildings are almost always houses in Chapel Hill
+  if (!b.n && b.hs !== 'c' && area < 260 && b.h < 9) return 'house';
+  return 'campus';
+}
+
+/** Pre-compute where each building sits on the hills and what kind it is. */
+export function placeBuildings(list: CampusBuilding[], terrain: Terrain, campus: Campus): PlacedBuilding[] {
   return list.map((b) => {
     const [lo, hi] = terrain.rangeUnder(b.p);
+    const area = ringArea(b.p);
+    let hasShop = false;
+    for (const poi of campus.pois) if (poi.k.startsWith('shop') || /restaurant|cafe|bar|pub|fast_food|ice_cream|bank|pharmacy/.test(poi.k)) {
+      if (pointInRing(poi.x, poi.z, b.p)) { hasShop = true; break; }
+    }
+    const kind = classify(b, area, hasShop);
     // walls start slightly below the lowest corner so hillside buildings never float;
     // height is measured from the average grade.
     const base = lo - 0.6;
-    const top = (lo + hi) / 2 + b.h;
-    return { b, base, top: Math.max(top, hi + 2.5) };
+    const top = Math.max((lo + hi) / 2 + b.h, hi + 2.5);
+    return { b, kind, base, top, area };
   });
 }
 
@@ -35,20 +84,13 @@ export function placeBuildings(list: CampusBuilding[], terrain: Terrain): Placed
  * Extrude footprints and merge them into a grid of chunk meshes (one draw
  * call each, frustum-culled individually). Vertex colors carry brick/trim/roof.
  */
-export function buildBuildingChunks(
-  placed: PlacedBuilding[],
-  material: THREE.Material,
-  chunkSize = 600,
-): THREE.Group {
+export function buildBuildingChunks(placed: PlacedBuilding[], material: THREE.Material, chunkSize = 600): THREE.Group {
   const group = new THREE.Group();
   group.name = 'buildings';
   const buckets = new Map<string, PlacedBuilding[]>();
   for (const pb of placed) {
     const p = pb.b.p;
-    let cx = 0, cz = 0;
-    for (let i = 0; i < p.length; i += 2) { cx += p[i]; cz += p[i + 1]; }
-    cx /= p.length / 2; cz /= p.length / 2;
-    const key = `${Math.floor(cx / chunkSize)},${Math.floor(cz / chunkSize)}`;
+    const key = `${Math.floor(p[0] / chunkSize)},${Math.floor(p[1] / chunkSize)}`;
     (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(pb);
   }
   for (const [key, list] of buckets) {
@@ -61,78 +103,235 @@ export function buildBuildingChunks(
   return group;
 }
 
+class GeoBuilder {
+  pos: number[] = [];
+  nor: number[] = [];
+  col: number[] = [];
+  wall: number[] = [];
+  private n = new THREE.Vector3();
+  private e1 = new THREE.Vector3();
+  private e2 = new THREE.Vector3();
+
+  /** Flat-shaded triangle with auto normal; `wall` = (u, v, wallHeight, style). */
+  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: THREE.Color, w: [number, number, number, number][] | null = null) {
+    this.n.crossVectors(this.e1.subVectors(b, a), this.e2.subVectors(c, a)).normalize();
+    const vs = [a, b, c];
+    for (let i = 0; i < 3; i++) {
+      this.pos.push(vs[i].x, vs[i].y, vs[i].z);
+      this.nor.push(this.n.x, this.n.y, this.n.z);
+      this.col.push(color.r, color.g, color.b);
+      const ww = w?.[i] ?? [0, 0, -1, 0];
+      this.wall.push(ww[0], ww[1], ww[2], ww[3]);
+    }
+  }
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: THREE.Color) {
+    this.tri(a, b, c, color);
+    this.tri(a, c, d, color);
+  }
+  /** Vertical wall strip from (ax,az) to (bx,bz), y0..y1, outward = right of travel. */
+  wallQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, u: number, len: number, wallBottom: number, wallH: number, style: number, color: THREE.Color) {
+    const nx = (bz - az) / len, nz = -(bx - ax) / len;
+    const quad: [number, number, number, number][] = [[ax, y0, az, u], [ax, y1, az, u], [bx, y1, bz, u + len], [ax, y0, az, u], [bx, y1, bz, u + len], [bx, y0, bz, u + len]];
+    for (const [x, y, z, uu] of quad) {
+      this.pos.push(x, y, z);
+      this.nor.push(nx, 0, nz);
+      this.col.push(color.r, color.g, color.b);
+      this.wall.push(uu, y - wallBottom, wallH, style);
+    }
+  }
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('wallUv', new THREE.Float32BufferAttribute(this.wall, 4));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+function pick<T>(arr: readonly T[], r: number): T {
+  return arr[Math.floor(r * arr.length) % arr.length];
+}
+
 function buildGeometry(list: PlacedBuilding[]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const col: number[] = [];
-  /** wall-space coordinates for the window shader: (u along wall in m, height above base in m) + building height */
-  const wall: number[] = [];
-
+  const gb = new GeoBuilder();
   const trim = new THREE.Color(PALETTE.trim);
-  for (const { b, base, top } of list) {
+  for (const pb of list) {
+    const { b, kind } = pb;
     const rnd = mulberry32(hash(b.id));
-    const wallC = safeColor(b.col, PALETTE.brickVariants[Math.floor(rnd() * PALETTE.brickVariants.length)]);
-    if (!b.col) wallC.offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.06, (rnd() - 0.5) * 0.05);
-    const roofC = safeColor(b.rcol, PALETTE.roof);
+    let wallHex: string = pick(PALETTE.brickVariants, rnd());
+    let roofHex: string = PALETTE.roof;
+    let style = WallStyle.Campus;
+    switch (kind) {
+      case 'house':
+        wallHex = rnd() < 0.25 ? pick(PALETTE.brickVariants, rnd()) : pick(PALETTE.siding, rnd());
+        roofHex = pick(PALETTE.shingles, rnd());
+        style = WallStyle.House;
+        break;
+      case 'commercial':
+        wallHex = rnd() < 0.6 ? pick(PALETTE.brickVariants, rnd()) : pick(PALETTE.stucco, rnd());
+        style = WallStyle.Storefront;
+        break;
+      case 'hospital':
+        wallHex = pick(PALETTE.stucco, rnd());
+        break;
+      case 'parking':
+        wallHex = PALETTE.concrete;
+        style = WallStyle.Parking;
+        break;
+      case 'grandstand':
+        wallHex = PALETTE.concrete;
+        roofHex = PALETTE.concrete;
+        style = WallStyle.Plain;
+        break;
+      case 'shed':
+        style = WallStyle.Plain;
+        break;
+      case 'open':
+        wallHex = PALETTE.white;
+        roofHex = PALETTE.roofDark;
+        break;
+    }
+    const wallC = safeColor(b.col, wallHex);
+    if (!b.col) wallC.offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.05);
+    const roofC = safeColor(b.rcol, roofHex);
     roofC.offsetHSL(0, 0, (rnd() - 0.5) * 0.06);
-    const bottom = b.mh !== undefined ? base + 0.6 + b.mh : base;
-    const height = top - bottom;
-    const trimH = Math.min(0.7, height * 0.08);
 
-    const rings = [b.p, ...(b.holes ?? [])];
-    for (const ring of rings) {
+    if (kind === 'open') { openStructure(gb, pb, wallC, roofC); continue; }
+
+    const pitched = kind === 'house' || b.roof === 'gabled' || b.roof === 'hipped';
+    const bottom = b.mh !== undefined ? pb.base + 0.6 + b.mh : pb.base;
+    // for pitched roofs the OSM height includes the roof: walls stop at the eave
+    const roofRise = pitched ? Math.min(3.2, Math.max(1.6, (pb.top - bottom) * 0.3)) : 0;
+    const eave = pb.top - roofRise;
+    const wallH = eave - bottom;
+    const trimH = pitched || kind === 'grandstand' ? 0 : Math.min(0.7, wallH * 0.08);
+
+    for (const ring of [b.p, ...(b.holes ?? [])]) {
       const n = ring.length / 2;
       let u = 0;
       for (let i = 0; i < n; i++) {
         const ax = ring[i * 2], az = ring[i * 2 + 1];
         const bx = ring[((i + 1) % n) * 2], bz = ring[((i + 1) % n) * 2 + 1];
-        const dx = bx - ax, dz = bz - az;
-        const len = Math.hypot(dx, dz);
+        const len = Math.hypot(bx - ax, bz - az);
         if (len < 0.01) continue;
-        // outward normal for our ring orientation (see osm-to-campus orient())
-        const nx = dz / len, nz = -dx / len;
-        // main wall + trim band at the top
-        const bands: [number, number, THREE.Color][] = [[bottom, top - trimH, wallC], [top - trimH, top, trim]];
-        for (const [y0, y1, c] of bands) {
-          // A0, A1, B1, A0, B1, B0  (CCW seen from outside)
-          const quad = [[ax, y0, az, u], [ax, y1, az, u], [bx, y1, bz, u + len], [ax, y0, az, u], [bx, y1, bz, u + len], [bx, y0, bz, u + len]];
-          for (const [x, y, z, uu] of quad) {
-            pos.push(x, y, z);
-            nor.push(nx, 0, nz);
-            col.push(c.r, c.g, c.b);
-            wall.push(uu, y - bottom, c === trim ? -1 : height);
-          }
-        }
+        gb.wallQuad(ax, az, bx, bz, bottom, eave - trimH, u, len, bottom, wallH, style, wallC);
+        if (trimH > 0) gb.wallQuad(ax, az, bx, bz, eave - trimH, eave, u, len, bottom, -1, 0, trim);
         u += len;
       }
     }
 
-    // roof
-    const contour = toVec2(b.p);
-    const holes = (b.holes ?? []).map(toVec2);
-    const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
-    const all = contour.concat(...holes);
-    for (const [i0, i1, i2] of tris) {
-      const p0 = all[i0], p1 = all[i1], p2 = all[i2];
-      // make it face up: cross((p1-p0),(p2-p0)).y must be > 0  =>  in x/z terms
-      const cy = (p2.x - p0.x) * (p1.y - p0.y) - (p1.x - p0.x) * (p2.y - p0.y);
-      const order = cy > 0 ? [p0, p1, p2] : [p0, p2, p1];
-      for (const p of order) {
-        pos.push(p.x, top, p.y);
-        nor.push(0, 1, 0);
-        col.push(roofC.r, roofC.g, roofC.b);
-        wall.push(0, 0, -1);
-      }
+    if (pitched && !b.holes) pitchedRoof(gb, b.p, eave, roofRise, b.roof === 'hipped' || (b.roof !== 'gabled' && rnd() < 0.4), roofC, wallC);
+    else flatRoof(gb, b, eave, roofC);
+  }
+  return gb.geometry();
+}
+
+function flatRoof(gb: GeoBuilder, b: CampusBuilding, y: number, color: THREE.Color) {
+  const contour = toVec2(b.p);
+  const holes = (b.holes ?? []).map(toVec2);
+  const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+  const all = contour.concat(...holes);
+  for (const [i0, i1, i2] of tris) {
+    const p0 = all[i0], p1 = all[i1], p2 = all[i2];
+    const a = V(p0.x, y, p0.y), b1 = V(p1.x, y, p1.y), c = V(p2.x, y, p2.y);
+    // face up
+    const cy = (p2.x - p0.x) * (p1.y - p0.y) - (p1.x - p0.x) * (p2.y - p0.y);
+    if (cy > 0) gb.tri(a, b1, c, color); else gb.tri(a, c, b1, color);
+  }
+}
+
+/** Minimum-area oriented rectangle of a footprint (tests every edge direction). */
+export function orientedRect(p: number[]) {
+  let best = { area: Infinity, cx: 0, cz: 0, ux: 1, uz: 0, hl: 0, hw: 0 };
+  const n = p.length / 2;
+  for (let i = 0; i < n; i++) {
+    const dx = p[((i + 1) % n) * 2] - p[i * 2], dz = p[((i + 1) % n) * 2 + 1] - p[i * 2 + 1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) continue;
+    const ux = dx / len, uz = dz / len;
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const x = p[k * 2], z = p[k * 2 + 1];
+      const u = x * ux + z * uz, v = -x * uz + z * ux;
+      minU = Math.min(minU, u); maxU = Math.max(maxU, u); minV = Math.min(minV, v); maxV = Math.max(maxV, v);
+    }
+    const area = (maxU - minU) * (maxV - minV);
+    if (area < best.area) {
+      const cu = (minU + maxU) / 2, cv = (minV + maxV) / 2;
+      best = { area, cx: cu * ux - cv * uz, cz: cu * uz + cv * ux, ux, uz, hl: (maxU - minU) / 2, hw: (maxV - minV) / 2 };
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('wallUv', new THREE.Float32BufferAttribute(wall, 3));
-  g.computeBoundingSphere();
-  g.computeBoundingBox();
-  return g;
+  // make u the long axis
+  if (best.hw > best.hl) best = { ...best, ux: -best.uz, uz: best.ux, hl: best.hw, hw: best.hl };
+  return best;
+}
+
+function pitchedRoof(gb: GeoBuilder, p: number[], eave: number, rise: number, hipped: boolean, roofC: THREE.Color, wallC: THREE.Color) {
+  const r = orientedRect(p);
+  const over = 0.35; // eave overhang
+  const hl = r.hl + over, hw = r.hw + over;
+  const ux = r.ux, uz = r.uz, vx = -uz, vz = ux;
+  const P = (u: number, v: number, y: number) => V(r.cx + ux * u + vx * v, y, r.cz + uz * u + vz * v);
+  const y0 = eave - 0.15, y1 = eave + rise;
+  const ridge = hipped ? Math.max(0, r.hl - r.hw * 0.9) : hl;
+  // corners: (u,v) = (+,+) (+,-) (-,-) (-,+)
+  const c1 = P(hl, hw, y0), c2 = P(hl, -hw, y0), c3 = P(-hl, -hw, y0), c4 = P(-hl, hw, y0);
+  const r1 = P(ridge, 0, y1), r2 = P(-ridge, 0, y1);
+  const darker = roofC.clone().multiplyScalar(0.85);
+  // long slopes (+v side and -v side)
+  gb.quad(c4, c1, r1, r2, roofC);
+  gb.quad(c2, c3, r2, r1, darker);
+  if (hipped) {
+    gb.tri(c1, c2, r1, roofC);
+    gb.tri(c3, c4, r2, darker);
+  } else {
+    // gable ends in wall color, inset to the wall line
+    const g1a = P(r.hl, r.hw, eave), g1b = P(r.hl, -r.hw, eave), g1r = P(r.hl, 0, y1 - 0.1);
+    const g2a = P(-r.hl, -r.hw, eave), g2b = P(-r.hl, r.hw, eave), g2r = P(-r.hl, 0, y1 - 0.1);
+    gb.tri(g1a, g1b, g1r, wallC);
+    gb.tri(g2a, g2b, g2r, wallC);
+  }
+  // underside so the overhang isn't see-through from below
+  gb.quad(c1, c4, c3, c2, darker);
+}
+
+/** Canopy / shelter: slim posts at the corners and a thin roof slab. */
+function openStructure(gb: GeoBuilder, pb: PlacedBuilding, postC: THREE.Color, roofC: THREE.Color) {
+  const { b } = pb;
+  const top = pb.top;
+  const ground = pb.base + 0.6;
+  const n = b.p.length / 2;
+  const step = Math.max(1, Math.floor(n / 12));
+  for (let i = 0; i < n; i += step) {
+    const x = b.p[i * 2], z = b.p[i * 2 + 1];
+    const s = 0.18;
+    const corners = [[x - s, z - s], [x + s, z - s], [x + s, z + s], [x - s, z + s]];
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = corners[k], [bx, bz] = corners[(k + 1) % 4];
+      // this corner order has positive signed area, i.e. outward = right of travel (same as footprints)
+      gb.wallQuad(ax, az, bx, bz, ground - 0.6, top - 0.35, 0, 2 * s, ground, -1, 0, postC);
+    }
+  }
+  // slab edges + top + underside
+  const ring = b.p;
+  for (let i = 0; i < n; i++) {
+    const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[((i + 1) % n) * 2], bz = ring[((i + 1) % n) * 2 + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len > 0.01) gb.wallQuad(ax, az, bx, bz, top - 0.35, top, 0, len, 0, -1, 0, postC);
+  }
+  flatRoof(gb, b, top, roofC);
+  const contour = toVec2(b.p);
+  for (const [i0, i1, i2] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+    const p0 = contour[i0], p1 = contour[i1], p2 = contour[i2];
+    const a = V(p0.x, top - 0.35, p0.y), b1 = V(p1.x, top - 0.35, p1.y), c = V(p2.x, top - 0.35, p2.y);
+    const cy = (p2.x - p0.x) * (p1.y - p0.y) - (p1.x - p0.x) * (p2.y - p0.y);
+    if (cy > 0) gb.tri(a, c, b1, roofC); else gb.tri(a, b1, c, roofC);
+  }
 }
 
 function toVec2(flat: number[]): THREE.Vector2[] {
@@ -146,4 +345,3 @@ export function hash(s: string): number {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 }
-

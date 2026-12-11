@@ -116,6 +116,20 @@ function cleanRing(ring: Pt[], eps = 0.3): Pt[] | null {
   return r;
 }
 
+function unflat(f: Flat): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push([f[i], f[i + 1]]);
+  return out;
+}
+function pointInPoly([x, z]: Pt, poly: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 // ---------- tag parsing ----------
 function parseMeters(v?: string): number | undefined {
   if (!v) return undefined;
@@ -127,28 +141,58 @@ function parseMeters(v?: string): number | undefined {
   const n = parseFloat(m[1]);
   return m[2] === 'ft' || m[2] === 'feet' ? n * 0.3048 : n;
 }
-const LEVEL_H = 3.5;
-function resolveHeight(t: Record<string, string>, overture?: number): { h: number; mh?: number; hs: 't' | 'o' | 'l' | 'd' } {
-  let h = parseMeters(t.height) ?? parseMeters(t['building:height']);
-  let hs: 't' | 'o' | 'l' | 'd' = 't';
-  if (h === undefined && overture !== undefined && overture > 2) {
-    h = overture;
-    hs = 'o';
+const LEVEL_H = 3.5; // OSM levels (mixed building types)
+const CAMPUS_FLOOR_H = 3.8; // institutional floors are taller
+
+/**
+ * Overture's own heights flatten out around 15 m (a 10-floor dorm reads 12 m), so we
+ * read them as a floor-count estimate. Curve fitted on the 110 campus buildings
+ * where Overture has both height and num_floors (median height per floor count).
+ */
+const OVERTURE_CURVE: [number, number][] = [[4, 1], [5.5, 1.2], [7, 2], [9.5, 3], [11.5, 4], [13.5, 5], [14.5, 6], [17, 8]];
+function overtureFloors(h: number): number {
+  if (h <= OVERTURE_CURVE[0][0]) return 1;
+  for (let i = 1; i < OVERTURE_CURVE.length; i++) {
+    const [h0, f0] = OVERTURE_CURVE[i - 1], [h1, f1] = OVERTURE_CURVE[i];
+    if (h <= h1) return f0 + ((h - h0) / (h1 - h0)) * (f1 - f0);
   }
+  const [hl, fl] = OVERTURE_CURVE[OVERTURE_CURVE.length - 1];
+  return fl + (h - hl) / 3;
+}
+
+export type HeightSource = 't' | 'l' | 'c' | 'o' | 'd';
+export interface HeightInputs {
+  overture?: [number | null, number | null];
+  stories?: number; // curated
+  area: number; // footprint m²
+}
+function resolveHeight(t: Record<string, string>, inp: HeightInputs): { h: number; mh?: number; hs: HeightSource } {
+  const b = t.building;
+  const residential = /^(house|residential|detached|semidetached_house|terrace|bungalow)$/.test(b);
+  const floorH = residential ? 3.0 : CAMPUS_FLOOR_H;
+  let h = parseMeters(t.height) ?? parseMeters(t['building:height']);
+  let hs: HeightSource = 't';
+  const lv = parseFloat(t['building:levels']);
+  const roofLv = parseFloat(t['roof:levels']);
+  if (h === undefined && Number.isFinite(lv) && lv > 0) {
+    h = lv * (residential ? 3.0 : LEVEL_H) + (Number.isFinite(roofLv) ? roofLv * LEVEL_H * 0.5 : 0) + 0.8;
+    hs = 'l';
+  }
+  if (h === undefined && inp.stories) { h = inp.stories * floorH + 1; hs = 'c'; }
+  const [oh, of] = inp.overture ?? [null, null];
+  if (h === undefined && of) { h = of * floorH + 1; hs = 'o'; }
+  if (h === undefined && oh && oh > 2) { h = Math.round(overtureFloors(oh)) * floorH + 1; hs = 'o'; }
   if (h === undefined) {
-    const lv = parseFloat(t['building:levels']);
-    const roofLv = parseFloat(t['roof:levels']);
-    if (Number.isFinite(lv) && lv > 0) {
-      h = lv * LEVEL_H + (Number.isFinite(roofLv) ? roofLv * LEVEL_H * 0.5 : 0);
-      hs = 'l';
-    } else {
-      const b = t.building;
-      h = b === 'house' || b === 'residential' || b === 'detached' ? 8
-        : b === 'garage' || b === 'shed' || b === 'garages' || b === 'kiosk' ? 4
-        : b === 'roof' ? 5
-        : 10;
-      hs = 'd';
-    }
+    hs = 'd';
+    if (residential) h = 7;
+    else if (/^(garage|garages|shed|kiosk|hut|carport|toilets|service|transformer_tower)$/.test(b)) h = 3.5;
+    else if (b === 'roof') h = 4.5;
+    else if (b === 'hospital') h = 6 * floorH;
+    else if (/^(commercial|retail)$/.test(b)) h = inp.area > 800 ? 3 * floorH : 2 * floorH;
+    else if (/^(church|chapel|cathedral)$/.test(b)) h = 13;
+    else if (b === 'apartments' || b === 'dormitory') h = 4 * floorH;
+    // campus 'yes'/university: footprint size is the best remaining signal
+    else h = inp.area > 2500 ? 4 * floorH : inp.area > 600 ? 3 * floorH : inp.area > 120 ? 2 * floorH : 4;
   }
   let mh = parseMeters(t.min_height);
   if (mh === undefined) {
@@ -161,7 +205,7 @@ function resolveHeight(t: Record<string, string>, overture?: number): { h: numbe
 }
 
 const ROAD_CLASS: Record<string, [RoadClass, number]> = {
-  footway: ['foot', 2.5], path: ['foot', 2], pedestrian: ['foot', 5], cycleway: ['foot', 2.5],
+  footway: ['foot', 2], path: ['foot', 1.5], pedestrian: ['foot', 5], cycleway: ['foot', 2.2],
   steps: ['steps', 2.5], track: ['foot', 3], service: ['service', 5], living_street: ['minor', 6],
   residential: ['minor', 7], unclassified: ['minor', 7], tertiary: ['minor', 8],
   secondary: ['major', 10], primary: ['major', 12],
@@ -174,7 +218,13 @@ function areaKind(t: Record<string, string>): AreaKind | null {
   if (t.natural === 'water' || t.landuse === 'basin' || t.landuse === 'reservoir') return 'water';
   if (t.natural === 'wood' || t.landuse === 'forest' || t.natural === 'scrub') return 'wood';
   if (t.amenity === 'parking' && t.parking !== 'multi-storey' && t.parking !== 'underground') return 'parking';
-  if (t['area:highway'] || (t.highway === 'pedestrian' && t.area === 'yes') || t.place === 'square') return 'plaza';
+  const ah = t['area:highway'];
+  if (ah) {
+    if (/^(footway|pedestrian|steps|yes)$/.test(ah)) return 'plaza';
+    if (/^(kerb_top|traffic_island|parking_space)$/.test(ah)) return null; // too fine to paint
+    return 'asphalt'; // road surfaces, shoulders, bus stops, lanes
+  }
+  if ((t.highway === 'pedestrian' && t.area === 'yes') || t.place === 'square') return 'plaza';
   if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'village_green' || t.landuse === 'cemetery') return 'park';
   if (t.landuse === 'grass' || t.landuse === 'meadow' || t.landuse === 'recreation_ground' || t.natural === 'grassland') return 'grass';
   return null;
@@ -183,7 +233,11 @@ function areaKind(t: Record<string, string>): AreaKind | null {
 const POI_AMENITY = /^(restaurant|cafe|bar|pub|fast_food|ice_cream|cinema|theatre|pharmacy|bank|place_of_worship)$/;
 
 // ---------- main ----------
-export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number> = {}): { campus: Campus; report: string } {
+export function buildCampus(
+  raw: RawOsm,
+  overtureHeights: Record<string, [number | null, number | null]> = {},
+  stories: Record<string, number> = {},
+): { campus: Campus; report: string } {
   const nodes = new Map<number, RawElement>();
   const ways = new Map<number, RawElement>();
   const rels = new Map<number, RawElement>();
@@ -232,27 +286,30 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
       .map((ns) => ns.map((n) => project(n.lat!, n.lon!)));
   };
 
-  const inBounds = (pts: Pt[]) => {
-    const [x0, z0] = project(BBOX.n, BBOX.w), [x1, z1] = project(BBOX.s, BBOX.e);
-    return pts.some(([x, z]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
-  };
+  const [bx0, bz0] = project(BBOX.n, BBOX.w), [bx1, bz1] = project(BBOX.s, BBOX.e);
+  const inB = ([x, z]: Pt) => x >= bx0 && x <= bx1 && z >= bz0 && z <= bz1;
+  /** any point inside (roads, areas: clipped visually by the terrain edge) */
+  const inBounds = (pts: Pt[]) => pts.some(inB);
+  /** every point inside (buildings: nothing may hang over the map edge) */
+  const allInBounds = (pts: Pt[]) => pts.every(inB);
+  const heightOf = (key: string, t: Record<string, string>, ring: Pt[]) =>
+    resolveHeight(t, { overture: overtureHeights[key], stories: t.name ? stories[t.name] : undefined, area: Math.abs(signedArea(ring)) });
 
   const buildings: CampusBuilding[] = [];
   const roads: CampusRoad[] = [];
   const areas: CampusArea[] = [];
   const trees: Flat = [];
   const pois: CampusPoi[] = [];
-  const hsCount = { t: 0, o: 0, l: 0, d: 0 };
+  const hsCount: Record<HeightSource, number> = { t: 0, l: 0, c: 0, o: 0, d: 0 };
   /** elements that matched a name, for landmark lookup */
   const shapes = new Map<string, { pts: Pt[] | null; c: Pt; tags: Record<string, string>; isBuilding: boolean; h?: number }>();
 
   const addPolygon = (key: string, tags: Record<string, string>, outers: Pt[][], inners: Pt[][]) => {
     if (tags.building && tags.building !== 'no') {
-      if (tags.building === 'roof' && !tags.height) return; // canopies: skip (would read as solid blocks)
       for (const o of outers) {
         const ring = cleanRing(o);
-        if (!ring || !inBounds(ring)) continue;
-        const hr = resolveHeight(tags, overtureHeights[key]);
+        if (!ring || !allInBounds(ring)) continue;
+        const hr = heightOf(key, tags, ring);
         hsCount[hr.hs]++;
         const holes = inners.map((i) => cleanRing(i)).filter((i): i is Pt[] => !!i).map((i) => flat(orient(i, false)));
         const b: CampusBuilding = { id: key, h: hr.h, hs: hr.hs, p: flat(orient(ring, true)) };
@@ -264,6 +321,9 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
         if (tags['roof:colour']) b.rcol = tags['roof:colour'];
         if (tags['roof:shape'] && tags['roof:shape'] !== 'flat') b.roof = tags['roof:shape'];
         if (tags.building !== 'yes') b.t = tags.building;
+        // open-sided structures (canopies, shelters, the Old Well) render as a roof on posts
+        if (tags.building === 'roof' || tags.amenity === 'shelter' || tags.building === 'carport') b.open = 1;
+        if (tags.amenity === 'parking' || tags.parking === 'multi-storey' || tags.building === 'parking') b.t = 'parking';
         buildings.push(b);
       }
       return;
@@ -293,18 +353,25 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
       const ring = closed ? pts.slice(0, -1) : null;
       shapes.set(key, {
         pts: ring, c: ring ? centroid(ring) : pts[Math.floor(pts.length / 2)], tags: t,
-        isBuilding: !!t.building && t.building !== 'no', h: t.building ? resolveHeight(t, overtureHeights[key]).h : undefined,
+        isBuilding: !!t.building && t.building !== 'no', h: t.building && ring ? heightOf(key, t, ring).h : undefined,
       });
     }
     if (closed && (t.building || areaKind(t))) {
       addPolygon(key, t, [pts.slice(0, -1)], []);
     } else if (t.highway && ROAD_CLASS[t.highway] && !(t.area === 'yes')) {
       if (!inBounds(pts)) continue;
-      const [c, wdt] = ROAD_CLASS[t.highway];
+      // underground / indoor ways are not visible from the surface
+      if ((t.tunnel && t.tunnel !== 'no' && t.tunnel !== 'building_passage') || t.indoor === 'yes' || t.indoor === 'corridor' ||
+          (parseFloat(t.layer) < 0) || (t.level && t.highway === 'footway' && !t.footway)) continue;
+      let [c, wdt] = ROAD_CLASS[t.highway];
+      if (t.footway === 'sidewalk') wdt = 1.8;
+      if (t.footway === 'crossing') wdt = 3;
       const lanes = parseFloat(t.lanes);
       const width = parseMeters(t.width) ?? (Number.isFinite(lanes) && c !== 'foot' ? lanes * 3.3 : wdt);
       const r: CampusRoad = { c, w: r1(width), p: flat(simplify(dedupe(pts), 0.4)) };
       if (t.name) r.n = t.name;
+      if (t.bridge && t.bridge !== 'no') r.br = 1;
+      if (t.footway === 'crossing') r.x = 1;
       roads.push(r);
     } else if (t.natural === 'tree_row') {
       // sprinkle trees every ~8 m along the row
@@ -334,7 +401,7 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
     if (!ownTagged) addPolygon(key, t, outers, stitch(innerIds).map((ring) => ring.slice(0, -1)));
     if (t.name) {
       const big = outers.reduce((a, b) => (Math.abs(signedArea(a)) > Math.abs(signedArea(b)) ? a : b));
-      shapes.set(key, { pts: big, c: centroid(big), tags: t, isBuilding: !!t.building, h: t.building ? resolveHeight(t, overtureHeights[key]).h : undefined });
+      shapes.set(key, { pts: big, c: centroid(big), tags: t, isBuilding: !!t.building, h: t.building ? heightOf(key, t, big).h : undefined });
     }
   }
 
@@ -350,6 +417,29 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
       pois.push({ n: t.name, k: t.shop ? `shop:${t.shop}` : t.amenity!, x: r1(p[0]), z: r1(p[1]), ...(t['addr:street'] ? { st: t['addr:street'] } : {}) });
     }
   }
+
+  // ---------- clean-up passes ----------
+  // 1) near-identical duplicate footprints (e.g. a second outline on another layer) -> keep the named / taller one
+  const bArea = buildings.map((b) => Math.abs(signedArea(unflat(b.p))));
+  const bCen = buildings.map((b) => centroid(unflat(b.p)));
+  const drop = new Set<number>();
+  for (let i = 0; i < buildings.length; i++) for (let j = i + 1; j < buildings.length; j++) {
+    if (drop.has(i) || drop.has(j)) continue;
+    if (Math.hypot(bCen[i][0] - bCen[j][0], bCen[i][1] - bCen[j][1]) > 3) continue;
+    if (Math.abs(bArea[i] - bArea[j]) / Math.max(bArea[i], bArea[j]) > 0.25) continue;
+    const keepI = (buildings[i].n ? 2 : 0) + (buildings[i].h >= buildings[j].h ? 1 : 0) >= (buildings[j].n ? 2 : 0) + (buildings[j].h > buildings[i].h ? 1 : 0);
+    drop.add(keepI ? j : i);
+  }
+  const deduped = buildings.filter((_, i) => !drop.has(i));
+  // 2) stadium stands: buildings inside a leisure=stadium outline are grandstands, not offices
+  const stadiums = [...ways.values()].filter((w) => w.tags?.leisure === 'stadium' && isClosed(w)).map((w) => wayPts(w)!).filter(Boolean);
+  let stands = 0;
+  for (const b of deduped) {
+    const c = centroid(unflat(b.p));
+    if (stadiums.some((poly) => pointInPoly(c, poly))) { b.t = 'grandstand'; stands++; }
+  }
+  buildings.length = 0;
+  buildings.push(...deduped);
 
   // ---------- landmark lookup ----------
   const named: Record<string, NamedFeature> = {};
@@ -418,9 +508,11 @@ export function buildCampus(raw: RawOsm, overtureHeights: Record<string, number>
 
   const total = buildings.length || 1;
   const report = [
-    `Buildings: ${buildings.length}  (height: OSM tag ${hsCount.t} = ${((100 * hsCount.t) / total).toFixed(0)}%, ` +
-      `Overture ${hsCount.o} = ${((100 * hsCount.o) / total).toFixed(0)}%, ` +
-      `from levels ${hsCount.l} = ${((100 * hsCount.l) / total).toFixed(0)}%, default ${hsCount.d} = ${((100 * hsCount.d) / total).toFixed(0)}%)`,
+    `Buildings: ${buildings.length}  height sources: ` +
+      (Object.entries(hsCount) as [HeightSource, number][]).map(([k, n]) =>
+        `${{ t: 'OSM height', l: 'OSM levels', c: 'curated stories', o: 'Overture', d: 'type/size default' }[k]} ${n} (${((100 * n) / total).toFixed(0)}%)`).join(', '),
+    `Curated story names not found in OSM: ${Object.keys(stories).filter((n) => !n.startsWith('_') && !buildings.some((b) => b.n === n)).join(', ') || 'none'}`,
+    `Removed ${drop.size} duplicate footprint(s); ${stands} grandstand pieces inside stadium outlines`,
     `Roads/paths: ${roads.length}   Areas: ${areas.length}   Trees: ${trees.length / 2}   POIs: ${pois.length}`,
     `Campus size: ${campus.meta.size.w} m × ${campus.meta.size.h} m`,
     'Landmarks:', ...lines,

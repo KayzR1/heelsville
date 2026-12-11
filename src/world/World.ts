@@ -4,7 +4,8 @@ import type { LoadedCampus } from './loadCampus';
 import { Terrain } from './terrain';
 import { paintGroundTexture } from './groundTexture';
 import { buildBuildingChunks, placeBuildings, type PlacedBuilding } from './buildings';
-import { createBuildingMaterial, createSky } from './materials';
+import { createBuildingMaterial, createGroundMaterial, createSky } from './materials';
+import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
 import { PALETTE } from '../game/config';
 
 export interface WorldQuality {
@@ -12,16 +13,25 @@ export interface WorldQuality {
   terrainStep: number;
   shadows: boolean;
   anisotropy: number;
+  maxTrees: number;
+  lowPolyTrees: boolean;
+  fogFar: number;
 }
+
+const SKIRT = 2600; // meters of apron beyond the map edge (fades into fog)
+const EDGE_FOREST = 220;
 
 /** Everything static about the campus. Gameplay systems query this. */
 export class World {
   readonly campus: Campus;
   readonly terrain: Terrain;
   readonly placed: PlacedBuilding[];
+  readonly trees: TreeInstance[];
   readonly root = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
   readonly sky: THREE.Mesh;
+  readonly fog: THREE.Fog;
+  private readonly sunOffset = new THREE.Vector3(...PALETTE.sunDir).normalize().multiplyScalar(500);
 
   constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality, skipBuildingIds: Set<string> = new Set()) {
     this.campus = loaded.campus;
@@ -29,41 +39,112 @@ export class World {
     this.root.name = 'world';
 
     // --- atmosphere: golden hour ---
-    scene.fog = new THREE.Fog(PALETTE.fog, 250, 1600);
-    this.sky = createSky(3000);
+    this.fog = new THREE.Fog(PALETTE.fog, q.fogFar * 0.15, q.fogFar);
+    scene.fog = this.fog;
+    this.sky = createSky(4000);
     scene.add(this.sky);
-    const hemi = new THREE.HemisphereLight('#bcd4ec', '#7a6a4a', 1.25);
-    scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(PALETTE.sun, 2.4);
-    this.sun.position.set(-600, 260, 400);
+    scene.add(new THREE.HemisphereLight('#c4d8ee', '#7d6a48', 1.35));
+    this.sun = new THREE.DirectionalLight(PALETTE.sun, 2.6);
+    this.sun.position.copy(this.sunOffset);
     scene.add(this.sun, this.sun.target);
     if (q.shadows) {
       this.sun.castShadow = true;
       const s = this.sun.shadow;
       s.mapSize.set(2048, 2048);
-      s.camera.left = -120; s.camera.right = 120; s.camera.top = 120; s.camera.bottom = -120;
-      s.camera.near = 10; s.camera.far = 1500;
-      s.bias = -0.0008;
-      s.normalBias = 0.4;
+      s.camera.left = -140; s.camera.right = 140; s.camera.top = 140; s.camera.bottom = -140;
+      s.camera.near = 50; s.camera.far = 1200;
+      s.bias = -0.0006;
+      s.normalBias = 0.5;
     }
 
-    // --- terrain with painted ground ---
+    // --- terrain with painted ground + skirt beyond the edge ---
     const groundTex = paintGroundTexture(this.campus, this.terrain, q.groundTexSize, q.anisotropy);
-    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep), new THREE.MeshLambertMaterial({ map: groundTex }));
+    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep), createGroundMaterial(groundTex));
     ground.name = 'ground';
     ground.receiveShadow = q.shadows;
     this.root.add(ground);
+    this.root.add(this.buildSkirt());
 
     // --- buildings ---
-    this.placed = placeBuildings(this.campus.buildings.filter((b) => !skipBuildingIds.has(b.id)), this.terrain);
+    this.placed = placeBuildings(this.campus.buildings.filter((b) => !skipBuildingIds.has(b.id)), this.terrain, this.campus);
     this.root.add(buildBuildingChunks(this.placed, createBuildingMaterial()));
 
+    // --- trees ---
+    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: EDGE_FOREST });
+    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees));
+
     scene.add(this.root);
+  }
+
+  /**
+   * A ring of ground around the map at the edge's elevation, sloping gently
+   * down into the fog, so the campus never ends in a cliff.
+   */
+  private buildSkirt(): THREE.Mesh {
+    const t = this.terrain;
+    const x0 = t.x0, z0 = t.z0, x1 = t.x0 + t.width, z1 = t.z0 + t.depth;
+    // walk the border clockwise in ~24 m steps
+    const border: [number, number][] = [];
+    const seg = (ax: number, az: number, bx: number, bz: number) => {
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 24);
+      for (let i = 0; i < n; i++) border.push([ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n]);
+    };
+    seg(x0, z0, x1, z0); seg(x1, z0, x1, z1); seg(x1, z1, x0, z1); seg(x0, z1, x0, z0);
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const pos: number[] = [], col: number[] = [];
+    const inner = new THREE.Color(PALETTE.skirt), outer = new THREE.Color(PALETTE.fog);
+    // inner ring tucks 8 m under the terrain edge (closes any crack with the 12 m terrain mesh);
+    // outer rings blend to one common height so border bumps don't become 2 km ridges
+    const rings = [-8, 0, 60, 250, 900, SKIRT];
+    let sum = 0;
+    for (const [bx, bz] of border) sum += t.heightAt(bx, bz);
+    const flatH = sum / border.length - 12;
+    for (const [bx, bz] of border) {
+      const h = t.heightAt(bx, bz);
+      // push outward along the direction from the map center, snapped to the edge normal
+      let dx = 0, dz = 0;
+      if (Math.abs(bx - x0) < 1) dx = -1; else if (Math.abs(bx - x1) < 1) dx = 1;
+      if (Math.abs(bz - z0) < 1) dz = -1; else if (Math.abs(bz - z1) < 1) dz = 1;
+      if (!dx && !dz) { dx = bx - cx; dz = bz - cz; }
+      const l = Math.hypot(dx, dz);
+      for (const r of rings) {
+        const k = THREE.MathUtils.smoothstep(r, 0, 400);
+        const y = r < 0 ? h - 1.5 : THREE.MathUtils.lerp(h - 0.15, flatH, k);
+        pos.push(bx + (dx / l) * r, y, bz + (dz / l) * r);
+        const c = inner.clone().lerp(outer, Math.max(0, Math.min(1, r / SKIRT)) * 0.6);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    const R = rings.length, N = border.length;
+    const idx: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const a = i * R, b = ((i + 1) % N) * R;
+      for (let k = 0; k < R - 1; k++) {
+        // border walked clockwise on screen (north-up): wind triangles to face up
+        idx.push(a + k, b + k, a + k + 1, b + k, b + k + 1, a + k + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    // wind every triangle to face up, and use straight-up normals: long radial
+    // triangles with varied normals would show light "rays" across the apron
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+      const cy = (pos[c] - pos[a]) * (pos[b + 2] - pos[a + 2]) - (pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]);
+      if (cy < 0) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+    }
+    g.setIndex(idx);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    m.name = 'skirt';
+    m.receiveShadow = false; // outside the shadow frustum: would streak
+    return m;
   }
 
   /** Keep the shadow camera centered on what the player sees. */
   followSun(target: THREE.Vector3) {
     this.sun.target.position.copy(target);
-    this.sun.position.set(target.x - 600 * 0.4, target.y + 260 * 0.4, target.z + 400 * 0.4);
+    this.sun.position.copy(target).add(this.sunOffset);
   }
 }

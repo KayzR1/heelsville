@@ -5,7 +5,7 @@ Optional enrichment: real building heights from Overture Maps
     pip install duckdb
     python3 scripts/fetch-overture-heights.py
 
-Writes scripts/data/overture-heights.json  ({"way/123": 14.2, ...}), which
+Writes scripts/data/overture-heights.json  ({"way/123": [14.2, 4], ...} = [height m | null, floors | null]), which
 scripts/osm-to-campus.ts picks up automatically. Overture data: CDLA-Permissive-2.0 / ODbL.
 """
 import json, os, re, duckdb
@@ -34,9 +34,7 @@ for rec, h, floors in rows:
     if not m:
         continue
     key = {"n": "node", "w": "way", "r": "relation"}[m.group(1)] + "/" + m.group(2)
-    if h is None and floors:
-        h = floors * 3.5
-    out[key] = round(float(h), 1)
+    out[key] = [round(float(h), 1) if h is not None else None, int(floors) if floors else None]
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump(out, open(OUT, "w"), separators=(",", ":"), sort_keys=True)

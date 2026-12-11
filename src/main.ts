@@ -30,9 +30,12 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 6000
 const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => (bar.style.width = `${f * 100}%`));
 const world = new World(loaded, scene, {
   groundTexSize: isTouch ? 2048 : 4096,
-  terrainStep: isTouch ? 2 : 1,
+  terrainStep: 2, // 12 m mesh; source elevation is ~10 m anyway
   shadows: !isTouch,
   anisotropy: renderer.capabilities.getMaxAnisotropy(),
+  maxTrees: isTouch ? 6000 : 14000,
+  lowPolyTrees: isTouch,
+  fogFar: isTouch ? 1800 : 2400,
 });
 loading.remove();
 
@@ -75,6 +78,10 @@ let frames = 0, last = performance.now(), fps = 0;
 renderer.setAnimationLoop(() => {
   controls.update();
   world.followSun(controls.target);
+  // debug viewer: push fog back when zoomed far out so the overview stays readable
+  const alt = camera.position.y - controls.target.y;
+  world.fog.far = Math.max(2400, alt * 2.2);
+  world.fog.near = world.fog.far * 0.15;
   renderer.render(scene, camera);
   for (const l of labels) {
     v.copy(l.p).project(camera);

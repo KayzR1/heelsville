@@ -22,6 +22,7 @@ const CACHE = join(ROOT, '.cache', 'osm-raw.json');
 const OUT = join(ROOT, 'public', 'data', 'campus.json');
 const TERRAIN_OUT = join(ROOT, 'public', 'data', 'terrain.bin');
 const OVERTURE = join(ROOT, 'scripts', 'data', 'overture-heights.json');
+const STORIES = join(ROOT, 'scripts', 'data', 'building-stories.json');
 const TERRAIN_RES = 6; // meters between elevation samples (source data is ~10 m)
 const UA = 'heelsville-campus-sim/1.0 (one-time data fetch)';
 
@@ -141,7 +142,8 @@ async function main() {
 
   const overture = existsSync(OVERTURE) ? JSON.parse(readFileSync(OVERTURE, 'utf8')) : {};
   if (!existsSync(OVERTURE)) console.warn('No scripts/data/overture-heights.json (optional: python3 scripts/fetch-overture-heights.py)');
-  const { campus, report } = buildCampus(raw, overture);
+  const stories = existsSync(STORIES) ? JSON.parse(readFileSync(STORIES, 'utf8')) : {};
+  const { campus, report } = buildCampus(raw, overture, stories);
   console.log(report);
 
   console.log('Terrain: sampling AWS Terrarium elevation tiles…');

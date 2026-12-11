@@ -41,7 +41,7 @@ export function paintGroundTexture(campus: Campus, terrain: Terrain, size: numbe
     ctx.fill();
   }
 
-  const order: Campus['areas'][number]['k'][] = ['wood', 'park', 'grass', 'pitch', 'track', 'water', 'parking', 'plaza'];
+  const order: Campus['areas'][number]['k'][] = ['wood', 'park', 'grass', 'pitch', 'track', 'water', 'parking', 'asphalt', 'plaza'];
   for (const k of order) for (const a of campus.areas) if (a.k === k) fillPoly(a.p, a.holes, PALETTE.area[k]);
 
   // roads: dark edge pass then fill pass, big to small
@@ -55,14 +55,14 @@ export function paintGroundTexture(campus: Campus, terrain: Terrain, size: numbe
       ctx.beginPath();
       path(r.p, false);
       ctx.strokeStyle = pass === 0 ? PALETTE.roadEdge : PALETTE.road[c];
-      ctx.lineWidth = px(r.w + (pass === 0 ? 1.2 : 0));
+      ctx.lineWidth = px(r.w + (pass === 0 ? 0.6 : 0));
       ctx.stroke();
     }
   }
   // brick walkways + steps
   for (const pass of [0, 1]) {
     for (const r of campus.roads) {
-      if (r.c !== 'foot' && r.c !== 'steps') continue;
+      if ((r.c !== 'foot' && r.c !== 'steps') || r.x) continue;
       ctx.beginPath();
       path(r.p, false);
       ctx.strokeStyle = pass === 0 ? PALETTE.footEdge : r.c === 'steps' ? PALETTE.steps : PALETTE.foot;
@@ -71,12 +71,31 @@ export function paintGroundTexture(campus: Campus, terrain: Terrain, size: numbe
     }
   }
 
+  // zebra crosswalks
+  ctx.save();
+  ctx.lineCap = 'butt';
+  for (const r of campus.roads) {
+    if (!r.x) continue;
+    ctx.beginPath();
+    path(r.p, false);
+    ctx.strokeStyle = PALETTE.road.minor;
+    ctx.lineWidth = px(r.w);
+    ctx.stroke();
+    ctx.setLineDash([px(0.5), px(0.6)]);
+    ctx.strokeStyle = 'rgba(240,236,226,0.9)';
+    ctx.lineWidth = px(r.w * 0.9);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+
   // soft contact shadows around buildings (cheap ambient occlusion)
   ctx.save();
-  ctx.shadowColor = 'rgba(30,20,10,0.55)';
-  ctx.shadowBlur = Math.max(2, 3 * sx);
-  ctx.fillStyle = 'rgba(60,45,30,0.6)';
+  ctx.shadowColor = 'rgba(30,20,10,0.45)';
+  ctx.shadowBlur = Math.max(2, 1.5 * sx);
+  ctx.fillStyle = 'rgba(60,45,30,0.5)';
   for (const b of campus.buildings) {
+    if (b.open) continue;
     ctx.beginPath();
     path(b.p, true);
     ctx.fill();

@@ -51,7 +51,7 @@ export function paintGroundTexture(campus: Campus, terrain: Terrain, size: numbe
   ctx.lineJoin = 'round';
   for (const pass of [0, 1]) {
     for (const c of roadOrder) for (const r of campus.roads) {
-      if (r.c !== c) continue;
+      if (r.c !== c || r.br) continue;
       ctx.beginPath();
       path(r.p, false);
       ctx.strokeStyle = pass === 0 ? PALETTE.roadEdge : PALETTE.road[c];
@@ -62,7 +62,7 @@ export function paintGroundTexture(campus: Campus, terrain: Terrain, size: numbe
   // brick walkways + steps
   for (const pass of [0, 1]) {
     for (const r of campus.roads) {
-      if ((r.c !== 'foot' && r.c !== 'steps') || r.x) continue;
+      if ((r.c !== 'foot' && r.c !== 'steps') || r.x || r.br) continue;
       ctx.beginPath();
       path(r.p, false);
       ctx.strokeStyle = pass === 0 ? PALETTE.footEdge : r.c === 'steps' ? PALETTE.steps : PALETTE.foot;

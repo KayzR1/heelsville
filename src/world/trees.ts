@@ -15,6 +15,8 @@ export interface TreeOptions {
   /** single-blob canopies (fewer triangles) for phones */
   lowPoly?: boolean;
   edgeBand: number; // meters of forest outside the map edge
+  /** no trees (mapped or generated) inside these circles, e.g. around landmarks */
+  clear?: { x: number; z: number; r: number }[];
 }
 
 export interface TreeInstance {
@@ -166,7 +168,9 @@ export function generateTrees(campus: Campus, terrain: Terrain, opt: TreeOptions
       }
     }
   }
-  return [...real, ...out, ...band];
+  const all = [...real, ...out, ...band];
+  const clear = opt.clear ?? [];
+  return clear.length ? all.filter((t) => !clear.some((c) => (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < c.r * c.r)) : all;
 }
 
 function deciduousGeometry(lowPoly: boolean): THREE.BufferGeometry {

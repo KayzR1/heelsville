@@ -5,8 +5,8 @@ import { loadCampus } from './world/loadCampus';
 import { World } from './world/World';
 
 /**
- * Checkpoint 1: raw campus viewer (terrain + ground paint + extruded OSM
- * buildings) with a debug map camera and landmark anchor labels.
+ * Checkpoint 2 viewer: the campus with its hand-modeled landmarks, a debug
+ * map camera and landmark labels. (Gameplay arrives in Checkpoint 3.)
  */
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui')!;
@@ -60,8 +60,9 @@ const addLabel = (text: string, x: number, z: number) => {
   ui.appendChild(el);
   labels.push({ el, p: new THREE.Vector3(x, world.terrain.heightAt(x, z) + 25, z) });
 };
-for (const [id, f] of Object.entries(world.campus.named)) addLabel(`${f.name} (${id})`, f.x, f.z);
-for (const [id, p] of Object.entries(world.campus.places)) addLabel(id === 'franklinColumbia' ? 'Franklin St & Columbia St' : id, p.x, p.z);
+for (const { def, plan } of world.landmarks.values()) addLabel(def.title, plan.anchor.x, plan.anchor.z);
+const fc = world.campus.places.franklinColumbia;
+if (fc) addLabel('Franklin St & Columbia St', fc.x, fc.z);
 
 const hud = document.createElement('div');
 hud.className = 'debug-hud';
@@ -75,7 +76,10 @@ addEventListener('resize', () => {
 
 const v = new THREE.Vector3();
 let frames = 0, last = performance.now(), fps = 0;
+const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  world.update(dt, clock.elapsedTime);
   controls.update();
   world.followSun(controls.target);
   // debug viewer: push fog back when zoomed far out so the overview stays readable
@@ -97,4 +101,4 @@ renderer.setAnimationLoop(() => {
     hud.textContent = `${fps.toFixed(0)} fps  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${world.campus.buildings.length} buildings · ${world.campus.meta.source.includes('mail.ru') ? 'Overpass' : 'OSM'} data`;
   }
 });
-(window as unknown as { __hv: unknown }).__hv = { world, camera, controls, renderer, scene };
+(window as unknown as { __hv: unknown }).__hv = { world, camera, controls, renderer, scene, THREE };

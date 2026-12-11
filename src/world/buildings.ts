@@ -3,6 +3,7 @@ import type { Campus, CampusBuilding } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
 import { mulberry32 } from './groundTexture';
+import { GeoBuilder } from './geoBuilder';
 
 /** Facade style, read by the building shader (wallUv.w). */
 export const enum WallStyle {
@@ -25,7 +26,7 @@ export interface PlacedBuilding {
 
 const HOUSE_TYPES = /^(house|residential|detached|semidetached_house|terrace|bungalow|garage)$/;
 
-function safeColor(css: string | undefined, fallback: string): THREE.Color {
+export function safeColor(css: string | undefined, fallback: string): THREE.Color {
   if (css) {
     const s = css.trim().toLowerCase();
     if (/^#?[0-9a-f]{6}$/.test(s) || /^#?[0-9a-f]{3}$/.test(s)) return new THREE.Color(s.startsWith('#') ? s : '#' + s);
@@ -101,54 +102,6 @@ export function buildBuildingChunks(placed: PlacedBuilding[], material: THREE.Ma
     group.add(mesh);
   }
   return group;
-}
-
-class GeoBuilder {
-  pos: number[] = [];
-  nor: number[] = [];
-  col: number[] = [];
-  wall: number[] = [];
-  private n = new THREE.Vector3();
-  private e1 = new THREE.Vector3();
-  private e2 = new THREE.Vector3();
-
-  /** Flat-shaded triangle with auto normal; `wall` = (u, v, wallHeight, style). */
-  tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: THREE.Color, w: [number, number, number, number][] | null = null) {
-    this.n.crossVectors(this.e1.subVectors(b, a), this.e2.subVectors(c, a)).normalize();
-    const vs = [a, b, c];
-    for (let i = 0; i < 3; i++) {
-      this.pos.push(vs[i].x, vs[i].y, vs[i].z);
-      this.nor.push(this.n.x, this.n.y, this.n.z);
-      this.col.push(color.r, color.g, color.b);
-      const ww = w?.[i] ?? [0, 0, -1, 0];
-      this.wall.push(ww[0], ww[1], ww[2], ww[3]);
-    }
-  }
-  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: THREE.Color) {
-    this.tri(a, b, c, color);
-    this.tri(a, c, d, color);
-  }
-  /** Vertical wall strip from (ax,az) to (bx,bz), y0..y1, outward = right of travel. */
-  wallQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, u: number, len: number, wallBottom: number, wallH: number, style: number, color: THREE.Color) {
-    const nx = (bz - az) / len, nz = -(bx - ax) / len;
-    const quad: [number, number, number, number][] = [[ax, y0, az, u], [ax, y1, az, u], [bx, y1, bz, u + len], [ax, y0, az, u], [bx, y1, bz, u + len], [bx, y0, bz, u + len]];
-    for (const [x, y, z, uu] of quad) {
-      this.pos.push(x, y, z);
-      this.nor.push(nx, 0, nz);
-      this.col.push(color.r, color.g, color.b);
-      this.wall.push(uu, y - wallBottom, wallH, style);
-    }
-  }
-  geometry(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('wallUv', new THREE.Float32BufferAttribute(this.wall, 4));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
-    return g;
-  }
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -231,7 +184,7 @@ function buildGeometry(list: PlacedBuilding[]): THREE.BufferGeometry {
   return gb.geometry();
 }
 
-function flatRoof(gb: GeoBuilder, b: CampusBuilding, y: number, color: THREE.Color) {
+export function flatRoof(gb: GeoBuilder, b: { p: number[]; holes?: number[][] }, y: number, color: THREE.Color) {
   const contour = toVec2(b.p);
   const holes = (b.holes ?? []).map(toVec2);
   const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
@@ -271,7 +224,7 @@ export function orientedRect(p: number[]) {
   return best;
 }
 
-function pitchedRoof(gb: GeoBuilder, p: number[], eave: number, rise: number, hipped: boolean, roofC: THREE.Color, wallC: THREE.Color) {
+export function pitchedRoof(gb: GeoBuilder, p: number[], eave: number, rise: number, hipped: boolean, roofC: THREE.Color, wallC: THREE.Color) {
   const r = orientedRect(p);
   const over = 0.35; // eave overhang
   const hl = r.hl + over, hw = r.hw + over;

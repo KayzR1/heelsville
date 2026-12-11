@@ -7,6 +7,15 @@ import { buildBuildingChunks, placeBuildings, type PlacedBuilding } from './buil
 import { createBuildingMaterial, createGroundMaterial, createSky } from './materials';
 import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
 import { PALETTE } from '../game/config';
+import { LANDMARKS, type LandmarkDef, type LandmarkPlan, type LandmarkBuilt, type Collider } from './landmarks';
+import { pointInRing } from './buildings';
+import { buildBridges, type BridgeDeck } from './bridges';
+
+export interface LandmarkInstance {
+  def: LandmarkDef;
+  plan: LandmarkPlan;
+  built: LandmarkBuilt;
+}
 
 export interface WorldQuality {
   groundTexSize: number;
@@ -31,12 +40,41 @@ export class World {
   readonly sun: THREE.DirectionalLight;
   readonly sky: THREE.Mesh;
   readonly fog: THREE.Fog;
+  /** hand-modeled landmarks that were found in the data, by id */
+  readonly landmarks = new Map<string, LandmarkInstance>();
+  readonly landmarkColliders: Collider[] = [];
+  readonly bridges: BridgeDeck[];
   private readonly sunOffset = new THREE.Vector3(...PALETTE.sunDir).normalize().multiplyScalar(500);
 
-  constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality, skipBuildingIds: Set<string> = new Set()) {
+  constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality) {
     this.campus = loaded.campus;
     this.terrain = new Terrain(loaded.campus.meta.terrain, loaded.terrain, loaded.campus.meta.size);
     this.root.name = 'world';
+
+    // --- landmarks, phase 1: plan against the raw data (what they replace, ground leveling) ---
+    const buildingsById = new Map(this.campus.buildings.map((b) => [b.id, b]));
+    const planned: { def: LandmarkDef; plan: LandmarkPlan }[] = [];
+    for (const def of LANDMARKS) {
+      const plan = def.plan({ campus: this.campus, terrain: this.terrain, buildingsById }, this.campus.named[def.id]);
+      if (plan) planned.push({ def, plan });
+      else console.warn(`[heelsville] landmark "${def.id}" not found in the map data; skipped`);
+    }
+    const skip = new Set<string>();
+    for (const { plan } of planned) {
+      for (const id of plan.replaces ?? []) skip.add(id);
+      if (plan.replaceInside) {
+        for (const b of this.campus.buildings) {
+          let cx = 0, cz = 0;
+          const n = b.p.length / 2;
+          for (let i = 0; i < b.p.length; i += 2) { cx += b.p[i] / n; cz += b.p[i + 1] / n; }
+          if (pointInRing(cx, cz, plan.replaceInside)) skip.add(b.id);
+        }
+      }
+      for (const f of plan.flatten ?? []) this.terrain.flatten(f.poly, f.height, f.feather);
+    }
+    for (const { plan } of planned) plan.shapeGround?.(this.terrain);
+    const holes = planned.flatMap(({ plan }) => plan.holes ?? []);
+    const clearTrees = planned.flatMap(({ plan }) => plan.clearTrees ?? []);
 
     // --- atmosphere: golden hour ---
     this.fog = new THREE.Fog(PALETTE.fog, q.fogFar * 0.15, q.fogFar);
@@ -59,19 +97,41 @@ export class World {
 
     // --- terrain with painted ground + skirt beyond the edge ---
     const groundTex = paintGroundTexture(this.campus, this.terrain, q.groundTexSize, q.anisotropy);
-    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep), createGroundMaterial(groundTex));
+    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep, holes), createGroundMaterial(groundTex));
     ground.name = 'ground';
     ground.receiveShadow = q.shadows;
     this.root.add(ground);
     this.root.add(this.buildSkirt());
 
     // --- buildings ---
-    this.placed = placeBuildings(this.campus.buildings.filter((b) => !skipBuildingIds.has(b.id)), this.terrain, this.campus);
-    this.root.add(buildBuildingChunks(this.placed, createBuildingMaterial()));
+    const material = createBuildingMaterial();
+    this.placed = placeBuildings(this.campus.buildings.filter((b) => !skip.has(b.id)), this.terrain, this.campus);
+    this.root.add(buildBuildingChunks(this.placed, material));
+    const bridges = buildBridges(this.campus, this.terrain, material, q.shadows);
+    this.bridges = bridges.decks;
+    this.root.add(bridges.mesh);
 
     // --- trees ---
-    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: EDGE_FOREST });
+    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: EDGE_FOREST, clear: clearTrees });
     this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees));
+
+    // --- landmarks, phase 2: build the models ---
+    const lmRoot = new THREE.Group();
+    lmRoot.name = 'landmarks';
+    for (const { def, plan } of planned) {
+      try {
+        const built = plan.build({ campus: this.campus, terrain: this.terrain, buildingsById, material, shadows: q.shadows });
+        built.object.name ||= `landmark:${def.id}`;
+        lmRoot.add(built.object);
+        this.landmarks.set(def.id, { def, plan, built });
+        this.landmarkColliders.push(...built.colliders);
+      } catch (e) {
+        console.error(`[heelsville] landmark "${def.id}" failed to build`, e);
+      }
+    }
+    this.root.add(lmRoot);
+    // gameplay-only ground changes (the Pit floor) once every mesh is built
+    for (const { plan } of planned) for (const g of plan.physicsGround ?? []) this.terrain.flatten(g.poly, g.height, 0);
 
     scene.add(this.root);
   }
@@ -140,6 +200,11 @@ export class World {
     m.name = 'skirt';
     m.receiveShadow = false; // outside the shadow frustum: would streak
     return m;
+  }
+
+  /** advance landmark animations (Old Well water, etc.) */
+  update(dt: number, time: number) {
+    for (const l of this.landmarks.values()) l.built.update?.(dt, time);
   }
 
   /** Keep the shadow camera centered on what the player sees. */

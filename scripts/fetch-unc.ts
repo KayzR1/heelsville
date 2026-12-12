@@ -265,6 +265,13 @@ async function main() {
   const floors: Record<string, number> = {};
   const uncNames: Record<string, string> = {};
   const years: Record<string, number> = {};
+  // exact footprints of the stadiums (Kenan's two crescent grandstands etc.), keyed by UNC name
+  const stadiums: Record<string, number[][]> = {};
+  for (const f of footprints) {
+    const name = String(f.properties.BUILDINGNAME ?? '');
+    if (!/Stadium$/.test(name.trim())) continue;
+    for (const rings of polygons(f.geometry, 0.3)) (stadiums[name.trim()] ??= []).push(rings[0].flatMap(([x, z]) => [r1(x), r1(z)]));
+  }
   if (existsSync(CAMPUS)) {
     const campus = JSON.parse(readFileSync(CAMPUS, 'utf8')) as { buildings: { id: string; p: number[] }[] };
     const fps = footprints.flatMap((f) => polygons(f.geometry, 0.2).map((rings) => ({ ring: rings[0], a: f.properties })));
@@ -330,6 +337,7 @@ async function main() {
     floors,
     names: uncNames,
     years,
+    stadiums,
     coverage: { x0: xmin, z0: zmin, cell: CELL, nx, nz, bits: Array.from(grid).join('') },
   };
   writeFileSync(OUT_JSON, JSON.stringify(json));

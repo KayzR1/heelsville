@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { UncData } from '../uncData';
 import type { Campus, CampusBuilding, Flat, NamedFeature } from '../campusTypes';
 import type { Terrain } from '../terrain';
 import { GeoBuilder } from '../geoBuilder';
@@ -14,6 +15,8 @@ export interface LandmarkContext {
   /** shared facade material (vertex colors + window shader) */
   material: THREE.Material;
   shadows: boolean;
+  /** UNC Facilities GIS survey, when baked (exact stadium footprints etc.) */
+  unc?: UncData | null;
   /** UNC's real light poles are already placed (skip invented street lamps) */
   surveyLights?: boolean;
 }
@@ -47,6 +50,8 @@ export interface LandmarkPlan {
   replaces?: string[];
   /** also drop every OSM building whose centroid is inside this polygon */
   replaceInside?: Flat;
+  /** buildings to add in place of dropped ones (e.g. the real part of an OSM outline drawn over the landmark) */
+  addBuildings?: CampusBuilding[];
   /** terrain leveling (applied before anything is meshed) */
   flatten?: { poly: Flat; height: number; feather: number }[];
   /** keep trees out of these circles */

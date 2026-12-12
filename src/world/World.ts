@@ -65,7 +65,7 @@ export class World {
     const buildingsById = new Map(this.campus.buildings.map((b) => [b.id, b]));
     const planned: { def: LandmarkDef; plan: LandmarkPlan }[] = [];
     for (const def of LANDMARKS) {
-      const plan = def.plan({ campus: this.campus, terrain: this.terrain, buildingsById }, this.campus.named[def.id]);
+      const plan = def.plan({ campus: this.campus, terrain: this.terrain, buildingsById, unc: this.unc }, this.campus.named[def.id]);
       if (plan) planned.push({ def, plan });
       else console.warn(`[heelsville] landmark "${def.id}" not found in the map data; skipped`);
     }
@@ -82,6 +82,8 @@ export class World {
       }
       for (const f of plan.flatten ?? []) this.terrain.flatten(f.poly, f.height, f.feather);
     }
+    // drop replaced buildings from the campus itself (ground shadows, map, collisions all follow), add rebuilt pieces
+    this.campus.buildings = this.campus.buildings.filter((b) => !skip.has(b.id)).concat(planned.flatMap(({ plan }) => plan.addBuildings ?? []));
     for (const { plan } of planned) plan.shapeGround?.(this.terrain);
     const holes = planned.flatMap(({ plan }) => plan.holes ?? []);
     const clearTrees = planned.flatMap(({ plan }) => plan.clearTrees ?? []);
@@ -117,7 +119,7 @@ export class World {
 
     // --- buildings ---
     const material = createBuildingMaterial();
-    this.placed = placeBuildings(this.campus.buildings.filter((b) => !skip.has(b.id)), this.terrain, this.campus);
+    this.placed = placeBuildings(this.campus.buildings, this.terrain, this.campus);
     this.root.add(buildBuildingChunks(this.placed, material));
     const bridges = buildBridges(this.campus, this.terrain, material, q.shadows);
     this.bridges = bridges.decks;

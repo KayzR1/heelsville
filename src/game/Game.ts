@@ -39,6 +39,9 @@ export class Game {
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.shadowMap.enabled = !touch;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // filmic response: richer golden-hour highlights, no clipped whites
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 6000);
 
     this.world = new World(loaded, this.scene, {
@@ -47,7 +50,7 @@ export class Game {
       terrainStep: 2,
       shadows: !touch,
       anisotropy: this.renderer.capabilities.getMaxAnisotropy(),
-      maxTrees: touch ? 6000 : 14000,
+      maxTrees: touch ? 2500 : 14000,
       lowPolyTrees: touch,
       fogFar: touch ? 1500 : 2200,
     });

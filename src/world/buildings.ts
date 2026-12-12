@@ -159,8 +159,13 @@ function buildGeometry(list: PlacedBuilding[]): THREE.BufferGeometry {
     const pitched = kind === 'house' || b.roof === 'gabled' || b.roof === 'hipped';
     const bottom = b.mh !== undefined ? pb.base + 0.6 + b.mh : pb.base;
     // for pitched roofs the OSM height includes the roof: walls stop at the eave
-    const roofRise = pitched ? Math.min(3.2, Math.max(1.6, (pb.top - bottom) * 0.3)) : 0;
-    const eave = pb.top - roofRise;
+    let roofRise = pitched ? Math.min(3.2, Math.max(1.6, (pb.top - bottom) * 0.3)) : 0;
+    let eave = pb.top - roofRise;
+    if (pitched && b.roofAbove) {
+      // the height is to the eave; a ~30 degree slate roof sits on top
+      roofRise = Math.min(7, Math.max(2, orientedRect(b.p).hw * 0.6));
+      eave = pb.top;
+    }
     const wallH = eave - bottom;
     const trimH = pitched || kind === 'grandstand' ? 0 : Math.min(0.7, wallH * 0.08);
 
@@ -178,6 +183,7 @@ function buildGeometry(list: PlacedBuilding[]): THREE.BufferGeometry {
       }
     }
 
+    if (b.roof === 'hipdeck' && !b.holes && hipDeckRoof(gb, b.p, eave, roofC, wallC)) continue;
     if (pitched && !b.holes) pitchedRoof(gb, b.p, eave, roofRise, b.roof === 'hipped' || (b.roof !== 'gabled' && rnd() < 0.4), roofC, wallC);
     else flatRoof(gb, b, eave, roofC);
   }
@@ -251,6 +257,79 @@ export function pitchedRoof(gb: GeoBuilder, p: number[], eave: number, rise: num
   }
   // underside so the overhang isn't see-through from below
   gb.quad(c1, c4, c3, c2, darker);
+}
+
+/**
+ * Hip-and-deck roof for any footprint: slopes rise from the eave to an inset
+ * outline, which is capped flat (how big old L/U-shaped campus halls read from
+ * above). Returns false if the footprint is too narrow to inset cleanly.
+ */
+export function hipDeckRoof(gb: GeoBuilder, p: number[], eave: number, roofC: THREE.Color, wallC: THREE.Color): boolean {
+  void wallC;
+  for (const d of [5, 3.6, 2.6]) {
+    const inner = insetRing(p, d);
+    if (!inner) continue;
+    const rise = d * 0.62, y1 = eave + rise, n = p.length / 2;
+    const darker = roofC.clone().multiplyScalar(0.86);
+    // orient so slopes face outward: footprints have positive signed area (see wallQuad)
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const a = V(p[i * 2], eave, p[i * 2 + 1]), b = V(p[j * 2], eave, p[j * 2 + 1]);
+      const c = V(inner[j * 2], y1, inner[j * 2 + 1]), e = V(inner[i * 2], y1, inner[i * 2 + 1]);
+      // shade by facing so the hips read: slopes facing the sun (west/south) lighter
+      const nx = p[j * 2 + 1] - p[i * 2 + 1], nz = -(p[j * 2] - p[i * 2]);
+      const col = nx * -0.78 + nz * 0.42 > 0 ? roofC : darker;
+      gb.tri(a, c, b, col);
+      gb.tri(a, e, c, col);
+    }
+    flatRoof(gb, { p: inner }, y1, roofC);
+    return true;
+  }
+  return false;
+}
+
+/** Miter-offset a ring inward by d; null if any edge flips or collapses (narrow wings). */
+function insetRing(p: number[], d: number): number[] | null {
+  const n = p.length / 2;
+  const sign = ringSigned(p) > 0 ? 1 : -1;
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const h = (i + n - 1) % n, j = (i + 1) % n;
+    const ax = p[i * 2] - p[h * 2], az = p[i * 2 + 1] - p[h * 2 + 1];
+    const bx = p[j * 2] - p[i * 2], bz = p[j * 2 + 1] - p[i * 2 + 1];
+    const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
+    // inward normals (left of travel for positive area in this x/z frame)
+    const n1x = (-az / la) * sign, n1z = (ax / la) * sign, n2x = (-bz / lb) * sign, n2z = (bx / lb) * sign;
+    let mx = n1x + n2x, mz = n1z + n2z;
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-3) return null;
+    mx /= ml; mz /= ml;
+    const cos = mx * n1x + mz * n1z;
+    if (cos < 0.35) return null; // very sharp corner
+    out.push(p[i * 2] + (mx * d) / cos, p[i * 2 + 1] + (mz * d) / cos);
+  }
+  // every inset edge must keep its direction and length, and the outline must not self-intersect
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ox = p[j * 2] - p[i * 2], oz = p[j * 2 + 1] - p[i * 2 + 1];
+    const ix = out[j * 2] - out[i * 2], iz = out[j * 2 + 1] - out[i * 2 + 1];
+    if (ox * ix + oz * iz <= 0.2 * (ox * ox + oz * oz) * 0.25) return null;
+  }
+  for (let i = 0; i < n; i++) for (let k = i + 2; k < n; k++) {
+    if (i === 0 && k === n - 1) continue;
+    if (segsCross(out, i, (i + 1) % n, k, (k + 1) % n)) return null;
+  }
+  if (Math.abs(ringSigned(out)) < Math.abs(ringSigned(p)) * 0.08) return null;
+  return out;
+}
+function ringSigned(p: number[]) {
+  let a = 0;
+  for (let i = 0, n = p.length / 2, j = n - 1; i < n; j = i++) a += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1];
+  return a / 2;
+}
+function segsCross(r: number[], a: number, b: number, c: number, d: number) {
+  const o = (p: number, q: number, s: number) => Math.sign((r[q * 2] - r[p * 2]) * (r[s * 2 + 1] - r[p * 2 + 1]) - (r[q * 2 + 1] - r[p * 2 + 1]) * (r[s * 2] - r[p * 2]));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
 }
 
 /** Canopy / shelter: slim posts at the corners and a thin roof slab. */

@@ -25,6 +25,8 @@ export interface Streetscape {
 
 export interface StreetscapeOptions {
   shadows: boolean;
+  /** phones: fewer segments on poles and globes */
+  lowPoly?: boolean;
   /** regions to leave empty (hand-modeled landmarks) */
   exclude: number[][];
   /** building footprints (wall-mounted lights inside them are skipped) */
@@ -147,11 +149,12 @@ export function buildStreetscape(unc: UncData, campus: Campus, terrain: Terrain,
     return ang;
   };
   const parts = new InstancedParts();
-  const cylG = new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
-  const taperG = new THREE.CylinderGeometry(0.6, 1, 1, 8).translate(0, 0.5, 0);
-  const lanternG = new THREE.CylinderGeometry(0.27, 0.15, 0.55, 6).translate(0, 0.275, 0);
-  const lanternCapG = new THREE.ConeGeometry(0.32, 0.26, 6).translate(0, 0.13, 0);
-  const globeG = new THREE.IcosahedronGeometry(0.27, 1);
+  const lp = !!opt.lowPoly;
+  const cylG = new THREE.CylinderGeometry(1, 1, 1, lp ? 4 : 6, 1, true).translate(0, 0.5, 0);
+  const taperG = new THREE.CylinderGeometry(0.6, 1, 1, lp ? 5 : 8, 1, true).translate(0, 0.5, 0);
+  const lanternG = new THREE.CylinderGeometry(0.27, 0.15, 0.55, lp ? 4 : 6).translate(0, 0.275, 0);
+  const lanternCapG = new THREE.ConeGeometry(0.32, 0.26, lp ? 4 : 6).translate(0, 0.13, 0);
+  const globeG = new THREE.IcosahedronGeometry(0.27, lp ? 0 : 1);
   const boxG = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const lit = new THREE.MeshBasicMaterial({ color: GLASS });
   const painted = new THREE.MeshLambertMaterial({ color: '#ffffff' });

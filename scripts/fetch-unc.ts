@@ -264,6 +264,7 @@ async function main() {
   // --- building floors, matched onto OSM buildings in campus.json ---
   const floors: Record<string, number> = {};
   const uncNames: Record<string, string> = {};
+  const years: Record<string, number> = {};
   if (existsSync(CAMPUS)) {
     const campus = JSON.parse(readFileSync(CAMPUS, 'utf8')) as { buildings: { id: string; p: number[] }[] };
     const fps = footprints.flatMap((f) => polygons(f.geometry, 0.2).map((rings) => ({ ring: rings[0], a: f.properties })));
@@ -288,6 +289,7 @@ async function main() {
       if (hit && hit.a.FLOORS > 0) {
         floors[b.id] = hit.a.FLOORS;
         if (hit.a.BUILDINGNAME) uncNames[b.id] = String(hit.a.BUILDINGNAME).trim();
+        if (hit.a.YEARBUILT > 1700) years[b.id] = hit.a.YEARBUILT;
       }
     }
   } else {
@@ -327,6 +329,7 @@ async function main() {
     trees: treePts,
     floors,
     names: uncNames,
+    years,
     coverage: { x0: xmin, z0: zmin, cell: CELL, nx, nz, bits: Array.from(grid).join('') },
   };
   writeFileSync(OUT_JSON, JSON.stringify(json));

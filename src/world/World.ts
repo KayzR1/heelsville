@@ -11,7 +11,7 @@ import { createBuildingMaterial, createSky } from './materials';
 import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
 import { PALETTE } from '../game/config';
 import { LANDMARKS, type LandmarkDef, type LandmarkPlan, type LandmarkBuilt, type Collider } from './landmarks';
-import { pointInRing } from './buildings';
+import { pointInRing, orientedRect, ringArea } from './buildings';
 import { buildBridges, type BridgeDeck } from './bridges';
 
 export interface LandmarkInstance {
@@ -57,6 +57,7 @@ export class World {
   constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality) {
     this.campus = loaded.campus;
     this.unc = loaded.unc;
+    if (this.unc) applyUncBuildingInfo(this.campus, this.unc);
     this.terrain = new Terrain(loaded.campus.meta.terrain, loaded.terrain, loaded.campus.meta.size);
     this.root.name = 'world';
 
@@ -126,14 +127,14 @@ export class World {
     if (this.unc) {
       const exclude = [...holes, ...planned.flatMap(({ plan }) => (plan.replaceInside ? [plan.replaceInside] : []))];
       this.street = buildStreetscape(this.unc, this.campus, this.terrain, {
-        shadows: q.shadows, exclude, buildings: this.placed.filter((pb) => pb.kind !== 'open').map((pb) => pb.b.p),
+        shadows: q.shadows, lowPoly: q.lowPolyTrees, exclude, buildings: this.placed.filter((pb) => pb.kind !== 'open').map((pb) => pb.b.p),
       });
       this.root.add(this.street.object);
     }
 
     // --- trees ---
-    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: EDGE_FOREST, clear: clearTrees });
-    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees));
+    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: q.lowPolyTrees ? EDGE_FOREST * 0.6 : EDGE_FOREST, edgeSpacing: q.lowPolyTrees ? 19 : 13, clear: clearTrees, unc: this.unc });
+    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 700));
 
     // --- landmarks, phase 2: build the models ---
     const lmRoot = new THREE.Group();
@@ -232,4 +233,39 @@ export class World {
     this.sun.target.position.copy(target);
     this.sun.position.copy(target).add(this.sunOffset);
   }
+}
+
+/** UNC's facility records: official floor counts and building names. */
+function applyUncBuildingInfo(campus: Campus, unc: UncData) {
+  const { floors, names } = unc.json;
+  let changed = 0, pitched = 0;
+  for (const b of campus.buildings) {
+    const f = floors[b.id];
+    // keep explicit OSM heights and hand-researched ones; replace levels/estimates/defaults
+    if (f && (b.hs === 'd' || b.hs === 'o' || b.hs === 'l')) {
+      const h = f * 3.9 + 0.9; // campus floor-to-floor ~3.9 m (high ceilings), plus parapet
+      if (Math.abs(h - b.h) > 1) changed++;
+      b.h = h;
+    }
+    // campus buildings before the mid-60s (colonial to Georgian revival) have pitched slate roofs;
+    // only roof simple near-rectangular footprints (an L or U would overhang)
+    const year = unc.json.years?.[b.id];
+    if (year && (year < 1950 || (year < 1966 && (floors[b.id] ?? 9) <= 6)) && !b.roof && !b.open) {
+      const r = orientedRect(b.p);
+      if (ringArea(b.p) / (4 * r.hl * r.hw) > 0.86 && r.hw < 16) {
+        b.roof = r.hl / r.hw > 2.4 ? 'gabled' : 'hipped';
+      } else {
+        b.roof = 'hipdeck'; // L/U-shaped halls: hipped slopes up to a flat deck
+      }
+      b.roofAbove = 1;
+      b.rcol ??= '#575b61';
+      pitched++;
+    }
+    if (!b.n && names[b.id]) b.n = /[a-z]/.test(names[b.id]) ? names[b.id] : titleCase(names[b.id]);
+  }
+  console.info(`[heelsville] UNC facility records: ${changed} heights adjusted, ${pitched} historic roofs`);
+}
+
+function titleCase(s: string) {
+  return s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\bUnc\b/g, 'UNC');
 }

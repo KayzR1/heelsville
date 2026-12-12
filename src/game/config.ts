@@ -46,6 +46,6 @@ export const PALETTE = {
   sunDir: [-0.78, 0.26, 0.42] as [number, number, number],
   treeLeaf: ['#4f7a34', '#5a8a3a', '#6a9440', '#466f30', '#73993f', '#5f8a2f'],
   treePine: ['#36582e', '#3e6334', '#2f4f2a'],
-  trunk: '#5e4630',
+  trunk: '#7a5d42',
   skirt: '#4d6e36',
 };

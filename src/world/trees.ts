@@ -3,9 +3,11 @@ import type { Campus, Flat } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
 import { mulberry32 } from './random';
+import type { UncData } from './uncData';
 
 /**
- * Trees: every OSM-mapped tree, plus procedural fill that follows the real
+ * Trees: UNC's campus tree inventory (every managed tree, with species,
+ * height and crown spread), then OSM-mapped trees and procedural fill that follows the real
  * land cover (dense in woods, along walkways, scattered on lawns and yards).
  * A raster mask keeps generated trees off roads, paths, buildings and fields.
  * Rendered as instanced meshes split into spatial chunks for culling.
@@ -15,16 +17,36 @@ export interface TreeOptions {
   /** single-blob canopies (fewer triangles) for phones */
   lowPoly?: boolean;
   edgeBand: number; // meters of forest outside the map edge
+  /** grid spacing of that forest (bigger = sparser) */
+  edgeSpacing?: number;
   /** no trees (mapped or generated) inside these circles, e.g. around landmarks */
   clear?: { x: number; z: number; r: number }[];
+  /** UNC tree inventory; where UNC has surveyed, only inventory trees (and mapped woods) are used */
+  unc?: UncData | null;
 }
+
+/** 0 round broadleaf (oaks, maples), 1 tall broadleaf (tulip poplar, sweetgum), 2 loblolly pine,
+ *  3 conical evergreen (holly, cedar), 4 magnolia, 5 small ornamental (crape myrtle, dogwood, cherry) */
+export type TreeKind = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface TreeInstance {
   x: number;
   z: number;
-  s: number; // scale
-  pine: boolean;
-  real: boolean; // mapped in OSM
+  /** trunk collision scale (radius = 0.28 s + 0.05) */
+  s: number;
+  kind: TreeKind;
+  /** height and crown diameter, meters */
+  h: number;
+  w: number;
+  real: boolean; // surveyed or mapped
+}
+
+/** nominal size of each archetype's geometry: [height, crown width, trunk radius] */
+const NOMINAL: [number, number, number][] = [[12, 10, 0.32], [18, 8, 0.34], [20, 7, 0.3], [7, 3.6, 0.15], [9, 6.5, 0.22], [5, 5, 0.12]];
+
+function makeTree(x: number, z: number, kind: TreeKind, h: number, w: number, real: boolean): TreeInstance {
+  const [, W0, tr] = NOMINAL[kind];
+  return { x, z, kind, h, w, real, s: Math.max(0.2, (tr * Math.min(1.6, w / W0)) / 0.28) };
 }
 
 const MASK_RES = 1.5; // meters per mask pixel
@@ -104,8 +126,21 @@ export function generateTrees(campus: Campus, terrain: Terrain, opt: TreeOptions
   const real: TreeInstance[] = [];
   const gen: TreeInstance[] = [];
 
+  const unc = opt.unc ?? null;
+  const surveyed = (x: number, z: number) => !!unc && unc.covered(x, z);
+  if (unc) {
+    for (const [x, z, kind, h, canopy, historic] of unc.json.trees) {
+      // crown spread reads as radius in feet; low-poly crowns look right a little fuller
+      let w = canopy * 1.3 * (historic ? 1.15 : 1);
+      if (kind !== 2) w = Math.min(w, h * 1.1);
+      real.push(makeTree(x, z, kind as TreeKind, Math.max(2.5, h), Math.max(1.6, w), true));
+    }
+  }
   for (let i = 0; i < campus.trees.length; i += 2) {
-    real.push({ x: campus.trees[i], z: campus.trees[i + 1], s: 0.95 + rnd() * 0.45, pine: rnd() < 0.03, real: true });
+    const x = campus.trees[i], z = campus.trees[i + 1];
+    if (surveyed(x, z)) continue; // the inventory already has it, with its real species and size
+    const sc = 0.95 + rnd() * 0.45;
+    real.push(makeTree(x, z, 0, 12 * sc, 10 * sc, true));
   }
   // keep generated trees from crowding mapped ones (spatial hash, 5 m)
   const occ = new Set<string>();
@@ -113,10 +148,12 @@ export function generateTrees(campus: Campus, terrain: Terrain, opt: TreeOptions
   for (const t of real) occ.add(key(t.x, t.z));
   const tryAdd = (x: number, z: number, pineChance: number, s: number) => {
     if (mask.blocked(x, z)) return;
+    // inside UNC's survey every managed tree is in the inventory: only fill mapped woods there
+    if (surveyed(x, z) && !mask.wood(x, z)) return;
     const k = key(x, z);
     if (occ.has(k)) return;
     occ.add(k);
-    gen.push({ x, z, s, pine: rnd() < pineChance, real: false });
+    gen.push(rnd() < pineChance ? makeTree(x, z, 2, 18 * s, 6.5 * s, false) : makeTree(x, z, 0, 12 * s, 10 * s, false));
   };
 
   // 1) a jittered grid over the whole map; density depends on land cover
@@ -158,13 +195,14 @@ export function generateTrees(campus: Campus, terrain: Terrain, opt: TreeOptions
   // 3) forest band outside the map edge so the world doesn't end in a cliff
   const band: TreeInstance[] = [];
   if (opt.edgeBand > 0) {
-    const sp = 13;
+    const sp = opt.edgeSpacing ?? 13;
     const W = terrain.width, D = terrain.depth;
     for (let z = z0 - opt.edgeBand; z < z0 + D + opt.edgeBand; z += sp) {
       for (let x = x0 - opt.edgeBand; x < x0 + W + opt.edgeBand; x += sp) {
         const inside = x > x0 && x < x0 + W && z > z0 && z < z0 + D;
         if (inside || rnd() < 0.15) continue;
-        band.push({ x: x + rnd() * sp, z: z + rnd() * sp, s: 0.9 + rnd() * 0.5, pine: rnd() < 0.4, real: false });
+        const s = 0.9 + rnd() * 0.5;
+        band.push(rnd() < 0.4 ? makeTree(x + rnd() * sp, z + rnd() * sp, 2, 18 * s, 6.5 * s, false) : makeTree(x + rnd() * sp, z + rnd() * sp, 0, 12 * s, 10 * s, false));
       }
     }
   }
@@ -173,21 +211,51 @@ export function generateTrees(campus: Campus, terrain: Terrain, opt: TreeOptions
   return clear.length ? all.filter((t) => !clear.some((c) => (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < c.r * c.r)) : all;
 }
 
-function deciduousGeometry(lowPoly: boolean): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.22, 0.34, 4.2, lowPoly ? 4 : 5, 1, true).translate(0, 2.1, 0);
-  if (lowPoly) return mergeColored([[trunk, PALETTE.trunk], [new THREE.IcosahedronGeometry(3.9, 0).scale(1, 0.95, 1).translate(0, 7.6, 0), '#ffffff']]);
-  const canopyA = new THREE.IcosahedronGeometry(3.6, 0).scale(1, 0.85, 1).translate(0, 7.2, 0);
-  const canopyB = new THREE.IcosahedronGeometry(2.4, 0).translate(1.3, 9.0, 0.6);
-  return mergeColored([[trunk, PALETTE.trunk], [canopyA, '#ffffff'], [canopyB, '#e8f0d8']]);
+/** archetype geometries at their NOMINAL size; canopy parts are white (tinted per instance) */
+function archetypes(lowPoly: boolean): THREE.BufferGeometry[] {
+  const T = PALETTE.trunk;
+  const seg = lowPoly ? 4 : 5;
+  const ico = (r: number, sy: number, x: number, y: number, z: number, d = 0) => new THREE.IcosahedronGeometry(r, d).scale(1, sy, 1).translate(x, y, z);
+  const trunk = (h: number, r: number) => new THREE.CylinderGeometry(r * 0.65, r, h, seg, 1, true).translate(0, h / 2, 0);
+  const W = '#ffffff', W2 = '#e6efd6';
+  if (lowPoly) {
+    return [
+      mergeColored([[trunk(6, 0.32), T], [ico(5, 0.8, 0, 7.6, 0), W]]),
+      mergeColored([[trunk(8, 0.34), T], [ico(4, 1.5, 0, 12, 0), W]]),
+      mergeColored([[trunk(15, 0.3), T], [ico(3.5, 0.75, 0, 16.5, 0), W]]),
+      mergeColored([[trunk(1.2, 0.15), T], [new THREE.ConeGeometry(1.8, 6.4, 5).translate(0, 3.9, 0), W]]),
+      mergeColored([[trunk(1.5, 0.22), T], [ico(3.25, 1.2, 0, 4.9, 0), W]]),
+      mergeColored([[trunk(2.4, 0.12), T], [ico(2.5, 0.6, 0, 3.4, 0), W]]),
+    ];
+  }
+  return [
+    // round broadleaf: short trunk, a wide crown of a few lobes
+    mergeColored([[trunk(6, 0.32), T], [ico(4.2, 0.78, 0, 7.4, 0), W], [ico(2.8, 0.8, 2.2, 8.4, 1.1), W2], [ico(2.6, 0.8, -2.0, 8.2, -1.2), W], [ico(2.3, 0.85, 0.2, 9.8, -0.4), W2]]),
+    // tall broadleaf: long clear trunk, upright oval crown
+    mergeColored([[trunk(9, 0.34), T], [ico(3.6, 1.45, 0, 12.0, 0), W], [ico(2.3, 1.1, 1.3, 14.6, 0.6), W2], [ico(2.2, 1.0, -1.2, 9.6, -0.5), W]]),
+    // loblolly pine: tall bare trunk, small irregular crown at the top
+    mergeColored([[trunk(16, 0.3), T], [ico(3.3, 0.6, 0, 16.0, 0), W], [ico(2.4, 0.65, 1.1, 17.6, -0.6), W2], [ico(2.0, 0.6, -1.3, 18.6, 0.7), W]]),
+    // holly / cedar: dense cone to the ground
+    mergeColored([[trunk(1.0, 0.15), T], [new THREE.ConeGeometry(1.8, 4.6, 7).translate(0, 3.0, 0), W], [new THREE.ConeGeometry(1.3, 3.4, 7).translate(0, 5.3, 0), W2]]),
+    // magnolia: broad, dense, low-branched
+    mergeColored([[trunk(1.4, 0.22), T], [ico(3.2, 1.05, 0, 4.4, 0, 1), W], [ico(2.0, 1.0, 0.4, 7.2, 0.2), W2]]),
+    // ornamental: twin stems, flat spreading crown
+    mergeColored([
+      [new THREE.CylinderGeometry(0.07, 0.12, 2.6, 4, 1, true).translate(0, 1.3, 0).rotateZ(0.1).translate(-0.05, 0, 0), T],
+      [new THREE.CylinderGeometry(0.07, 0.12, 2.6, 4, 1, true).translate(0, 1.3, 0).rotateZ(-0.12).translate(0.05, 0, 0), T],
+      [ico(2.5, 0.55, 0, 3.4, 0), W], [ico(1.5, 0.6, 1.0, 3.9, 0.6), W2], [ico(1.5, 0.6, -1.1, 3.6, -0.5), W],
+    ]),
+  ];
 }
 
-function pineGeometry(lowPoly: boolean): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.18, 0.28, 6, lowPoly ? 4 : 5, 1, true).translate(0, 3, 0);
-  const c1 = new THREE.ConeGeometry(2.6, 5.5, lowPoly ? 5 : 6).translate(0, 7.5, 0);
-  if (lowPoly) return mergeColored([[trunk, PALETTE.trunk], [new THREE.ConeGeometry(2.6, 8.5, 5).translate(0, 9, 0), '#ffffff']]);
-  const c2 = new THREE.ConeGeometry(1.9, 4.5, 6).translate(0, 10.6, 0);
-  return mergeColored([[trunk, PALETTE.trunk], [c1, '#ffffff'], [c2, '#eef4e4']]);
-}
+const KIND_PALETTE: string[][] = [
+  PALETTE.treeLeaf,
+  ['#6c9a3c', '#77a343', '#5f8d36', '#82a848'],
+  PALETTE.treePine,
+  ['#2f4f2a', '#36582e', '#3b5a33', '#314d2f'],
+  ['#2d4b29', '#34532d', '#2a4527'],
+  ['#7ca84a', '#88ad50', '#6f9e44', '#c98aa3'], // the odd crape myrtle in bloom
+];
 
 /** Merge non-indexed geometries, baking a per-part vertex color (trunk brown, canopy white = tinted per instance). */
 function mergeColored(parts: [THREE.BufferGeometry, string][]): THREE.BufferGeometry {
@@ -224,28 +292,31 @@ export function buildTreeMeshes(trees: TreeInstance[], terrain: Terrain, shadows
         vColor *= mix(vec3(1.0), instanceColor, step(0.5, color.g)); // tint canopy only
       #endif`);
   };
-  const geos = { d: deciduousGeometry(lowPoly), p: pineGeometry(lowPoly) };
+  const geos = archetypes(lowPoly);
   const buckets = new Map<string, TreeInstance[]>();
   for (const t of trees) {
-    const k = `${t.pine ? 'p' : 'd'}:${Math.floor(t.x / chunk)},${Math.floor(t.z / chunk)}`;
+    const k = `${t.kind}:${Math.floor(t.x / chunk)},${Math.floor(t.z / chunk)}`;
     (buckets.get(k) ?? buckets.set(k, []).get(k)!).push(t);
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const color = new THREE.Color();
   const rnd = mulberry32(42);
   for (const [k, list] of buckets) {
-    const pine = k[0] === 'p';
-    const mesh = new THREE.InstancedMesh(pine ? geos.p : geos.d, mat, list.length);
+    const kind = Number(k.split(':')[0]) as TreeKind;
+    const [H0, W0] = NOMINAL[kind];
+    const mesh = new THREE.InstancedMesh(geos[kind], mat, list.length);
     mesh.name = `trees:${k}`;
-    const palette = pine ? PALETTE.treePine : PALETTE.treeLeaf;
+    const palette = KIND_PALETTE[kind];
     list.forEach((t, i) => {
-      p.set(t.x, terrain.heightAt(t.x, t.z) - 0.3, t.z);
+      p.set(t.x, terrain.heightAt(t.x, t.z) - 0.25, t.z);
       q.setFromAxisAngle(up, rnd() * Math.PI * 2);
-      const sc = t.s * (pine ? 1.1 : 1);
-      s.set(sc * (0.9 + rnd() * 0.2), sc, sc * (0.9 + rnd() * 0.2));
+      const sw = t.w / W0;
+      s.set(sw * (0.92 + rnd() * 0.16), t.h / H0, sw * (0.92 + rnd() * 0.16));
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m);
-      color.set(palette[Math.floor(rnd() * palette.length)]).offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.06);
+      // blossom colors are rarer than greens
+      const pi = kind === 5 && rnd() < 0.85 ? Math.floor(rnd() * 3) : Math.floor(rnd() * palette.length);
+      color.set(palette[pi]).offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.06);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

@@ -17,6 +17,8 @@ export interface CampusBuilding {
   col?: string; // building:colour
   rcol?: string; // roof:colour
   roof?: string; // roof:shape when not flat
+  /** roof added on top of the given height (inferred from UNC's year-built records, not OSM) */
+  roofAbove?: 1;
   open?: 1; // open-sided structure: roof on posts (canopy, shelter, Old Well)
 }
 

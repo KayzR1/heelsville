@@ -39,6 +39,8 @@ export interface UncJson {
   trees: UncTree[];
   floors: Record<string, number>;
   names: Record<string, string>;
+  /** year built, by OSM building id */
+  years: Record<string, number>;
   coverage: { x0: number; z0: number; cell: number; nx: number; nz: number; bits: string };
 }
 

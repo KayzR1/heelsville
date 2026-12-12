@@ -14,6 +14,8 @@ export interface LandmarkContext {
   /** shared facade material (vertex colors + window shader) */
   material: THREE.Material;
   shadows: boolean;
+  /** UNC's real light poles are already placed (skip invented street lamps) */
+  surveyLights?: boolean;
 }
 
 export interface Collider {

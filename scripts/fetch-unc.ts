@@ -147,6 +147,12 @@ const STRUCTURE: Record<string, number> = {
 const SURFACE: Record<string, number> = { CONCRETE: 1, BRICK: 2, ASPHALT: 3, STONE: 4, GRAVEL: 5, CH_GRAVEL: 5, PERV_PVMNT: 6 };
 const LINE: Record<string, number> = { FENCE: 40, GUARDRAIL: 41, CROSSWALK: 50, PARKING_LINES: 51, TRAIL: 52 };
 
+/** light styles the renderer models: 1 acorn (walkway post top), 2 old standard (globe), 3 cobra head, 4 shoebox, 5 other/modern post, 6 athletics */
+const LIGHT_STYLE: Record<string, number> = {
+  ACORN: 1, 'TOWN & COUNTRY': 1, 'OLD STANDARD': 2, ORBIT: 2, STYLEKING: 2, 'COBRA HEAD': 3, 'OPEN FACE': 3, TURNPIKE: 3,
+  SHOEBOX: 4, PERSPECT: 4, 'DUAL TOP POLE': 4, OTHER: 5, ATHLETICS: 6,
+};
+
 /** tree archetypes the renderer models */
 function treeKind(name: string, type: string): number {
   const n = name.toLowerCase();
@@ -167,7 +173,7 @@ async function main() {
   const structures = await layer('Simple_Planimetrics/MapServer/4', 'structures', 'STRCT_TYPE');
   const structLines = await layer('Simple_Planimetrics/MapServer/1', 'structlines', 'TYPE');
   const transLines = await layer('Simple_Planimetrics/MapServer/0', 'translines', 'TRANSPO_TYPE');
-  const lights = await layer('PublicLights/MapServer/0', 'lights', 'OBJECTID,SUBTYPECODE,OWNERSHIP,SYMBOLROTATION');
+  const lights = await layer('PublicLights/MapServer/0', 'lights2', 'OBJECTID,SUBTYPECODE,STYLEDESC,POLECOLOR,MOUNTHEIGHT,ARMLENGTH,LUMINARIES,DATEREMOVED');
   const benches = await layer('Features/MapServer/12', 'benches', 'GIFT_TYPE');
   const trees = await layer('UNCOpenData/UNCOpenData/MapServer/1', 'trees', '*');
   const footprints = await layer('UNCOpenData/UNCOpenData/MapServer/3', 'buildings', '*');
@@ -231,7 +237,17 @@ async function main() {
   // --- points ---
   const r1 = (v: number) => Math.round(v * 10) / 10;
   const pt = (f: Feature) => (f.geometry?.type === 'Point' ? P(f.geometry.coordinates) : null);
-  const lightPts = lights.map((f) => { const p = pt(f); return p && [r1(p[0]), r1(p[1]), f.properties.SUBTYPECODE ?? 0]; }).filter(Boolean);
+  // [x, z, style, mount height m, pole color, luminaires]
+  const styleCount: Record<string, number> = {};
+  const lightPts = lights.map((f) => {
+    const p = pt(f), a = f.properties;
+    if (!p || a.DATEREMOVED) return null;
+    const style = LIGHT_STYLE[String(a.STYLEDESC ?? '').trim()] ?? (a.SUBTYPECODE === 2 ? 1 : a.SUBTYPECODE === 3 ? 6 : 3);
+    styleCount[a.STYLEDESC ?? '?'] = (styleCount[a.STYLEDESC ?? '?'] ?? 0) + 1;
+    const mh = Number(a.MOUNTHEIGHT) > 0 ? Number(a.MOUNTHEIGHT) * 0.3048 : [0, 3.8, 3.8, 9, 7.5, 6, 18][style];
+    const color = { Green: 1, Black: 0, Brown: 2, White: 3, Bronz: 2 }[String(a.POLECOLOR ?? '').trim() as 'Green'] ?? 0;
+    return [r1(p[0]), r1(p[1]), style, r1(Math.min(30, Math.max(2.5, mh))), color, Math.max(1, Math.min(4, Number(a.LUMINARIES) || 1))];
+  }).filter(Boolean);
   const benchPts = benches.map((f) => { const p = pt(f); return p && [r1(p[0]), r1(p[1])]; }).filter(Boolean);
   const treeKinds = [0, 0, 0, 0, 0, 0];
   const treePts = trees.map((f) => {
@@ -317,6 +333,7 @@ async function main() {
 
   console.log(`polygons ${polys.length}, lines ${lns.length} -> unc.bin ${(buf.length / 1024).toFixed(0)} KB`);
   console.log('  by kind', kindCount);
+  console.log('light styles', styleCount);
   console.log(`lights ${lightPts.length}, benches ${benchPts.length}, trees ${treePts.length} (kinds ${treeKinds.join('/')}), floors matched ${Object.keys(floors).length}`);
   console.log(`unc.json ${(JSON.stringify(json).length / 1024).toFixed(0)} KB; coverage ${grid.reduce((s, v) => s + v, 0)}/${grid.length} cells`);
 }

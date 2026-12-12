@@ -5,6 +5,7 @@ import { Terrain } from './terrain';
 import { GroundPainter } from './groundPainter';
 import { GroundDetail } from './groundDetail';
 import type { UncData } from './uncData';
+import { buildStreetscape, type Streetscape } from './streetscape';
 import { buildBuildingChunks, placeBuildings, type PlacedBuilding } from './buildings';
 import { createBuildingMaterial, createSky } from './materials';
 import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
@@ -49,6 +50,8 @@ export class World {
   readonly bridges: BridgeDeck[];
   readonly unc: UncData | null;
   readonly ground: GroundDetail;
+  /** UNC street furniture (walls, fences, lights, benches); null without survey data */
+  readonly street: Streetscape | null = null;
   private readonly sunOffset = new THREE.Vector3(...PALETTE.sunDir).normalize().multiplyScalar(500);
 
   constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality) {
@@ -119,6 +122,15 @@ export class World {
     this.bridges = bridges.decks;
     this.root.add(bridges.mesh);
 
+    // --- streetscape from the survey ---
+    if (this.unc) {
+      const exclude = [...holes, ...planned.flatMap(({ plan }) => (plan.replaceInside ? [plan.replaceInside] : []))];
+      this.street = buildStreetscape(this.unc, this.campus, this.terrain, {
+        shadows: q.shadows, exclude, buildings: this.placed.filter((pb) => pb.kind !== 'open').map((pb) => pb.b.p),
+      });
+      this.root.add(this.street.object);
+    }
+
     // --- trees ---
     this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: EDGE_FOREST, clear: clearTrees });
     this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees));
@@ -128,7 +140,7 @@ export class World {
     lmRoot.name = 'landmarks';
     for (const { def, plan } of planned) {
       try {
-        const built = plan.build({ campus: this.campus, terrain: this.terrain, buildingsById, material, shadows: q.shadows });
+        const built = plan.build({ campus: this.campus, terrain: this.terrain, buildingsById, material, shadows: q.shadows, surveyLights: !!this.street });
         built.object.name ||= `landmark:${def.id}`;
         lmRoot.add(built.object);
         this.landmarks.set(def.id, { def, plan, built });

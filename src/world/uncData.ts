@@ -33,7 +33,8 @@ export type UncTree = [number, number, number, number, number, number];
 
 export interface UncJson {
   source: string;
-  lights: [number, number, number][];
+  /** [x, z, style (1 lantern, 2 globe, 3 cobra head, 4 shoebox, 5 other, 6 athletics), mount height m, pole color, luminaires] */
+  lights: [number, number, number, number, number, number][];
   benches: [number, number][];
   trees: UncTree[];
   floors: Record<string, number>;

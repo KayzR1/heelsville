@@ -15,6 +15,8 @@ export interface Solid {
   holes?: number[][];
   bottom: number;
   top: number;
+  /** if set, the solid follows the terrain: top = ground + rel at the query point */
+  rel?: number;
   x0: number; z0: number; x1: number; z1: number;
 }
 interface Post { x: number; z: number; r: number }
@@ -39,6 +41,10 @@ export class CollisionWorld {
     }
     for (const c of world.landmarkColliders) this.addSolid(c.poly, c.bottom, c.top);
     for (const l of world.landmarks.values()) if (l.built.groundAt) this.surfaces.push(l.built.groundAt);
+    if (world.street) {
+      for (const r of world.street.solids) this.addSolid(r.poly, 0, 0, undefined, r.rel);
+      for (const p of world.street.posts) this.insert(this.posts, p.x - p.r, p.z - p.r, p.x + p.r, p.z + p.r, p);
+    }
     for (const tr of world.trees) {
       if (tr.x < this.minX || tr.x > this.maxX || tr.z < this.minZ || tr.z > this.maxZ) continue;
       const p: Post = { x: tr.x, z: tr.z, r: 0.28 * tr.s + 0.05 };
@@ -68,14 +74,21 @@ export class CollisionWorld {
     return map.get(this.key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? EMPTY;
   }
 
-  addSolid(outer: number[], bottom: number, top: number, holes?: number[][]) {
+  addSolid(outer: number[], bottom: number, top: number, holes?: number[][], rel?: number) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < outer.length; i += 2) {
       x0 = Math.min(x0, outer[i]); x1 = Math.max(x1, outer[i]);
       z0 = Math.min(z0, outer[i + 1]); z1 = Math.max(z1, outer[i + 1]);
     }
-    const s: Solid = { outer, holes, bottom, top, x0, z0, x1, z1 };
+    const s: Solid = { outer, holes, bottom, top, rel, x0, z0, x1, z1 };
     this.insert(this.solids, x0, z0, x1, z1, s);
+  }
+
+  /** [bottom, top] of a solid at x/z (terrain-following ones vary) */
+  private span(s: Solid, x: number, z: number): [number, number] {
+    if (s.rel === undefined) return [s.bottom, s.top];
+    const g = this.world.terrain.heightAt(x, z);
+    return [g - 0.4, g + s.rel];
   }
 
   private inside(s: Solid, x: number, z: number) {
@@ -106,7 +119,8 @@ export class CollisionWorld {
       if (y <= reach && y > g) g = y;
     }
     for (const s of this.at(this.solids, x, z)) {
-      if (s.top <= reach && s.top > g && this.inside(s, x, z)) g = s.top;
+      const top = this.span(s, x, z)[1];
+      if (top <= reach && top > g && this.inside(s, x, z)) g = top;
     }
     return g;
   }
@@ -119,7 +133,8 @@ export class CollisionWorld {
     for (let iter = 0; iter < 3; iter++) {
       let moved = false;
       for (const s of this.at(this.solids, x, z)) {
-        if (s.top <= y + stepUp || s.bottom >= y + height) continue;
+        const [bottom, top] = this.span(s, x, z);
+        if (top <= y + stepUp || bottom >= y + height) continue;
         if (x < s.x0 - r || x > s.x1 + r || z < s.z0 - r || z > s.z1 + r) continue;
         const res = pushFromPoly(s, x, z, r, this.inside(s, x, z));
         if (res) { x = res[0]; z = res[1]; moved = true; }
@@ -142,7 +157,8 @@ export class CollisionWorld {
   blocked(x: number, y: number, z: number): boolean {
     if (y < this.world.terrain.heightAt(x, z) + 0.2) return true;
     for (const s of this.at(this.solids, x, z)) {
-      if (y > s.bottom && y < s.top + 0.2 && this.inside(s, x, z)) return true;
+      const [bottom, top] = this.span(s, x, z);
+      if (y > bottom && y < top + 0.2 && this.inside(s, x, z)) return true;
     }
     return false;
   }

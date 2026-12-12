@@ -256,37 +256,39 @@ export const franklinStreet: LandmarkDef = {
           group.add(signs, toMesh(aw, ctx, 'franklin-awnings'));
         }
 
-        // --- street lamps along downtown Franklin ---
-        const lampSpots: [number, number][] = [];
-        for (const r of roads) {
-          for (let i = 2; i < r.p.length; i += 2) {
-            const ax2 = r.p[i - 2], az2 = r.p[i - 1], bx = r.p[i], bz = r.p[i + 1];
-            const len = Math.hypot(bx - ax2, bz - az2);
-            const nx = -(bz - az2) / len, nz = (bx - ax2) / len;
-            for (let d = 0; d < len; d += 26) {
-              const x = ax2 + ((bx - ax2) * d) / len, z = az2 + ((bz - az2) * d) / len;
-              if (Math.hypot(x - fc.x, z - fc.z) > 650) continue;
-              for (const side of [-1, 1]) lampSpots.push([x + nx * side * (r.w / 2 + 1.6), z + nz * side * (r.w / 2 + 1.6)]);
+        // --- street lamps along downtown Franklin (only without UNC's surveyed poles) ---
+        if (!ctx.surveyLights) {
+          const lampSpots: [number, number][] = [];
+          for (const r of roads) {
+            for (let i = 2; i < r.p.length; i += 2) {
+              const ax2 = r.p[i - 2], az2 = r.p[i - 1], bx = r.p[i], bz = r.p[i + 1];
+              const len = Math.hypot(bx - ax2, bz - az2);
+              const nx = -(bz - az2) / len, nz = (bx - ax2) / len;
+              for (let d = 0; d < len; d += 26) {
+                const x = ax2 + ((bx - ax2) * d) / len, z = az2 + ((bz - az2) * d) / len;
+                if (Math.hypot(x - fc.x, z - fc.z) > 650) continue;
+                for (const side of [-1, 1]) lampSpots.push([x + nx * side * (r.w / 2 + 1.6), z + nz * side * (r.w / 2 + 1.6)]);
+              }
             }
           }
+          const lampGb = new GeoBuilder();
+          cyl(lampGb, 0, 0, 0, 0.09, 0.14, 4.2, 6, '#22302a');
+          cyl(lampGb, 0, 0, 0, 0.22, 0.26, 0.5, 6, '#22302a');
+          lathe(lampGb, 0, 4.85, 0, [[0.28, 0], [0.36, 0.12], [0.05, 0.42]], 6, '#22302a');
+          const lampGeo = lampGb.geometry();
+          lampGeo.deleteAttribute('wallUv');
+          const poles = new THREE.InstancedMesh(lampGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), lampSpots.length);
+          const globes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.24, 0.65, 6).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#ffe3a8' }), lampSpots.length);
+          const m = new THREE.Matrix4();
+          lampSpots.forEach(([x, z], i) => {
+            m.makeTranslation(x, terrain.heightAt(x, z) - 0.1, z);
+            poles.setMatrixAt(i, m);
+            globes.setMatrixAt(i, m);
+          });
+          poles.castShadow = ctx.shadows;
+          poles.computeBoundingSphere(); globes.computeBoundingSphere();
+          group.add(poles, globes);
         }
-        const lampGb = new GeoBuilder();
-        cyl(lampGb, 0, 0, 0, 0.09, 0.14, 4.2, 6, '#22302a');
-        cyl(lampGb, 0, 0, 0, 0.22, 0.26, 0.5, 6, '#22302a');
-        lathe(lampGb, 0, 4.85, 0, [[0.28, 0], [0.36, 0.12], [0.05, 0.42]], 6, '#22302a');
-        const lampGeo = lampGb.geometry();
-        lampGeo.deleteAttribute('wallUv');
-        const poles = new THREE.InstancedMesh(lampGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), lampSpots.length);
-        const globes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.24, 0.65, 6).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#ffe3a8' }), lampSpots.length);
-        const m = new THREE.Matrix4();
-        lampSpots.forEach(([x, z], i) => {
-          m.makeTranslation(x, terrain.heightAt(x, z) - 0.1, z);
-          poles.setMatrixAt(i, m);
-          globes.setMatrixAt(i, m);
-        });
-        poles.castShadow = ctx.shadows;
-        poles.computeBoundingSphere(); globes.computeBoundingSphere();
-        group.add(poles, globes);
 
         // --- street signs at Franklin & Columbia ---
         const q = nearestOn(roads, fc.x, fc.z);

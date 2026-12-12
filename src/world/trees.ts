@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Campus, Flat } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
-import { mulberry32 } from './groundTexture';
+import { mulberry32 } from './random';
 
 /**
  * Trees: every OSM-mapped tree, plus procedural fill that follows the real

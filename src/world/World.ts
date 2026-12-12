@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import type { Campus } from './campusTypes';
 import type { LoadedCampus } from './loadCampus';
 import { Terrain } from './terrain';
-import { paintGroundTexture } from './groundTexture';
+import { GroundPainter } from './groundPainter';
+import { GroundDetail } from './groundDetail';
+import type { UncData } from './uncData';
 import { buildBuildingChunks, placeBuildings, type PlacedBuilding } from './buildings';
-import { createBuildingMaterial, createGroundMaterial, createSky } from './materials';
+import { createBuildingMaterial, createSky } from './materials';
 import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
 import { PALETTE } from '../game/config';
 import { LANDMARKS, type LandmarkDef, type LandmarkPlan, type LandmarkBuilt, type Collider } from './landmarks';
@@ -19,6 +21,7 @@ export interface LandmarkInstance {
 
 export interface WorldQuality {
   groundTexSize: number;
+  groundAtlasSize: number;
   terrainStep: number;
   shadows: boolean;
   anisotropy: number;
@@ -44,10 +47,13 @@ export class World {
   readonly landmarks = new Map<string, LandmarkInstance>();
   readonly landmarkColliders: Collider[] = [];
   readonly bridges: BridgeDeck[];
+  readonly unc: UncData | null;
+  readonly ground: GroundDetail;
   private readonly sunOffset = new THREE.Vector3(...PALETTE.sunDir).normalize().multiplyScalar(500);
 
   constructor(loaded: LoadedCampus, scene: THREE.Scene, q: WorldQuality) {
     this.campus = loaded.campus;
+    this.unc = loaded.unc;
     this.terrain = new Terrain(loaded.campus.meta.terrain, loaded.terrain, loaded.campus.meta.size);
     this.root.name = 'world';
 
@@ -96,8 +102,10 @@ export class World {
     }
 
     // --- terrain with painted ground + skirt beyond the edge ---
-    const groundTex = paintGroundTexture(this.campus, this.terrain, q.groundTexSize, q.anisotropy);
-    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep, holes), createGroundMaterial(groundTex));
+    this.ground = new GroundDetail(new GroundPainter(this.campus, this.unc), this.terrain, {
+      globalSize: q.groundTexSize, atlasSize: q.groundAtlasSize, anisotropy: q.anisotropy,
+    });
+    const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep, holes), this.ground.material);
     ground.name = 'ground';
     ground.receiveShadow = q.shadows;
     this.root.add(ground);

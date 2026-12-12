@@ -78,59 +78,6 @@ export function createBuildingMaterial(): THREE.MeshLambertMaterial {
   return m;
 }
 
-/**
- * Ground material: the painted map texture plus procedural close-up detail
- * (brick pattern on walkways, grass mottling, asphalt speckle) in world space,
- * so the ground stays crisp at walking height without a giant texture.
- */
-export function createGroundMaterial(map: THREE.Texture): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ map });
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec3 vWPos;
-        float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float vnoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
-        }`)
-      .replace(
-        '#include <map_fragment>',
-        /* glsl */ `#include <map_fragment>
-        {
-          vec3 c = diffuseColor.rgb; // linear
-          vec2 p = vWPos.xz;
-          float fw = max(fwidth(p.x), fwidth(p.y));
-          float near = 1.0 - smoothstep(0.08, 0.5, fw);     // ~ within 40 m
-          float mid = 1.0 - smoothstep(0.5, 3.0, fw);
-          float brick = smoothstep(0.18, 0.3, c.r - c.g) * step(c.b, 0.2);
-          float grass = smoothstep(0.05, 0.15, c.g - c.r);
-          float gray = 1.0 - smoothstep(0.02, 0.06, abs(c.r - c.b) + abs(c.g - c.b));
-          // grass: two octaves of mottling + blade speckle
-          float gm = vnoise(p * 0.35) * 0.6 + vnoise(p * 1.7) * 0.4;
-          c *= mix(1.0, 0.86 + 0.28 * gm, grass * mid);
-          c *= mix(1.0, 0.9 + 0.2 * h21(floor(p * 8.0)), grass * near);
-          // brick: running bond 0.2 x 0.1 m with mortar lines, per-brick tint
-          vec2 bp = p / vec2(0.21, 0.105);
-          bp.x += step(1.0, mod(floor(bp.y), 2.0)) * 0.5;
-          vec2 bf = fract(bp);
-          float mortar = 1.0 - step(0.07, bf.x) * step(bf.x, 0.95) * step(0.12, bf.y) * step(bf.y, 0.9);
-          float tint = 0.88 + 0.2 * h21(floor(bp));
-          c = mix(c, c * tint * (1.0 - 0.35 * mortar), brick * near);
-          c *= mix(1.0, 0.92 + 0.12 * vnoise(p * 0.8), brick * mid);
-          // asphalt speckle
-          c *= mix(1.0, 0.9 + 0.2 * h21(floor(p * 12.0)), gray * near);
-          diffuseColor.rgb = c;
-        }`,
-      );
-  };
-  return m;
-}
-
 export function createSky(radius: number): THREE.Mesh {
   const geo = new THREE.SphereGeometry(radius, 32, 16);
   const mat = new THREE.ShaderMaterial({

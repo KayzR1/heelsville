@@ -43,6 +43,7 @@ export class Game {
 
     this.world = new World(loaded, this.scene, {
       groundTexSize: touch ? 2048 : 4096,
+      groundAtlasSize: touch ? 2048 : 4096,
       terrainStep: 2,
       shadows: !touch,
       anisotropy: this.renderer.capabilities.getMaxAnisotropy(),
@@ -101,6 +102,7 @@ export class Game {
     this.walk.character.setOpacity(Math.min(1, Math.max(0.15, (camDist - 0.9) / 1.4)));
     this.world.update(dt, this.time);
     this.world.followSun(this.mode.position);
+    this.world.ground.update(this.renderer, this.mode.position, 1);
     this.renderer.render(this.scene, this.camera);
     this.input.endFrame();
     if (this.hud) this.updateHud();

@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "fetch-osm": "tsx scripts/fetch-osm.ts",
+    "fetch-unc": "tsx scripts/fetch-unc.ts",
     "typecheck": "tsc --noEmit"
   },
   "repository": {

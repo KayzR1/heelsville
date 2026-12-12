@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Campus, CampusBuilding } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
-import { mulberry32 } from './groundTexture';
+import { mulberry32 } from './random';
 import { GeoBuilder } from './geoBuilder';
 
 /** Facade style, read by the building shader (wallUv.w). */

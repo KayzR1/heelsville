@@ -78,7 +78,7 @@ export const kenanStadium: LandmarkDef = {
       for (let i = 0; i < r.length; i += 2) out.push(...f.toLocal(r[i], r[i + 1]));
       return out;
     });
-    const rOut = new Float32Array(NB + 1), hRim = new Float32Array(NB + 1);
+    const rOut = new Float32Array(NB + 1), hRim = new Float32Array(NB + 1), par = new Float32Array(NB + 1);
     for (let i = 0; i < NB; i++) {
       const phi = (i / NB) * Math.PI * 2, dx = Math.cos(phi), dz = Math.sin(phi);
       let t = 0;
@@ -96,9 +96,26 @@ export const kenanStadium: LandmarkDef = {
       }
       const ri = rIn(phi);
       rOut[i] = t > ri + 8 ? t : 0;
-      hRim[i] = rOut[i] ? Math.min(30, Math.max(WALL0 + 2, RAKE * (rOut[i] - ri))) : 0;
+      if (rOut[i]) {
+        // the bowl is earthen: the rim meets the surveyed hillside (the bare-earth model holds the
+        // seating slope), so take the top of the slope near the outer edge; plain rake without terrain
+        let top = -Infinity;
+        for (const back of [1, 3, 5, 8]) {
+          const [x, z] = f.toWorld(dx * (rOut[i] - back), dz * (rOut[i] - back));
+          top = Math.max(top, terrain.heightAt(x, z) - fieldY);
+        }
+        const rake = RAKE * (rOut[i] - ri);
+        hRim[i] = Math.min(30, Math.max(WALL0 + 2, isFinite(top) && top > 0 ? Math.min(top, rake) : rake));
+        // where the rim meets the hillside the top is an open concourse at grade; elsewhere a parapet
+        let og = Infinity;
+        for (const fwd of [3, 5, 7]) {
+          const [x, z] = f.toWorld(dx * (rOut[i] + fwd), dz * (rOut[i] + fwd));
+          og = Math.min(og, terrain.heightAt(x, z) - fieldY);
+        }
+        if (Math.abs(og - hRim[i]) < 5 && og > WALL0 + 2) { hRim[i] = og; par[i] = 0; } else par[i] = 1.2;
+      } else hRim[i] = 0;
     }
-    rOut[NB] = rOut[0]; hRim[NB] = hRim[0];
+    rOut[NB] = rOut[0]; hRim[NB] = hRim[0]; par[NB] = par[0];
 
     /** seats at a local point: null where there are none */
     const seatsAt = (u: number, v: number) => {
@@ -106,9 +123,9 @@ export const kenanStadium: LandmarkDef = {
       if (phi < 0) phi += Math.PI * 2;
       const fb = (phi / (Math.PI * 2)) * NB, i = Math.min(NB - 1, Math.floor(fb)), t = fb - i;
       const ri = rIn(phi), r = Math.hypot(u, v);
-      if (!rOut[i] || !rOut[i + 1]) return { r, ri, ro: 0, s: r < ri ? -1 : 9, H: 0 };
+      if (!rOut[i] || !rOut[i + 1]) return { r, ri, ro: 0, s: r < ri ? -1 : 9, H: 0, P: 0 };
       const ro = rOut[i] + (rOut[i + 1] - rOut[i]) * t, H = hRim[i] + (hRim[i + 1] - hRim[i]) * t;
-      return { r, ri, ro, s: (r - ri) / (ro - ri), H };
+      return { r, ri, ro, s: (r - ri) / (ro - ri), H, P: Math.max(par[i], par[i + 1]) };
     };
 
     const outline: Flat = [];
@@ -212,9 +229,9 @@ export const kenanStadium: LandmarkDef = {
           quadToward(gb, f0, f1, V3(p1, radius(i + 1, 0), WALL0), V3(p0, radius(i, 0), WALL0), wallBlue, out);
           const o0 = V3(p0, rOut[i], -14), o1 = V3(p1, rOut[i + 1], -14);
           out.set(o0.x + o1.x, 0, o0.z + o1.z);
-          quadToward(gb, o0, o1, V3(p1, rOut[i + 1], hRim[i + 1] + 1.2), V3(p0, rOut[i], hRim[i] + 1.2), brick, out);
-          const q0 = V3(p0, rOut[i] - 0.8, hRim[i] + 1.2), q1 = V3(p1, rOut[i + 1] - 0.8, hRim[i + 1] + 1.2);
-          quadToward(gb, q0, q1, V3(p1, rOut[i + 1], hRim[i + 1] + 1.2), V3(p0, rOut[i], hRim[i] + 1.2), concrete, up);
+          quadToward(gb, o0, o1, V3(p1, rOut[i + 1], hRim[i + 1] + par[i + 1]), V3(p0, rOut[i], hRim[i] + par[i]), brick, out);
+          const q0 = V3(p0, rOut[i] - 0.8, hRim[i] + par[i]), q1 = V3(p1, rOut[i + 1] - 0.8, hRim[i + 1] + par[i + 1]);
+          quadToward(gb, q0, q1, V3(p1, rOut[i + 1], hRim[i + 1] + par[i + 1]), V3(p0, rOut[i], hRim[i] + par[i]), concrete, up);
           quadToward(gb, V3(p0, rOut[i] - 0.8, hRim[i]), V3(p1, rOut[i + 1] - 0.8, hRim[i + 1]), q1, q0, concrete, out.clone().negate());
           // end caps where a grandstand stops (toward the open corners)
           for (const [edge, idx, sign] of [[!rOut[i - 1 < 0 ? NB - 1 : i - 1], i, -1], [!rOut[i + 2 > NB ? 1 : i + 2], i + 1, 1]] as const) {
@@ -225,7 +242,7 @@ export const kenanStadium: LandmarkDef = {
               const r0 = radius(idx, k), r1 = radius(idx, k + 1), y = yOf(idx, k + 1);
               quadToward(gb, V3(phi, r0, -14), V3(phi, r1, -14), V3(phi, r1, y), V3(phi, r0, y), brick, tan);
             }
-            quadToward(gb, V3(phi, rOut[idx] - 0.01, -14), V3(phi, rOut[idx], -14), V3(phi, rOut[idx], hRim[idx] + 1.2), V3(phi, rOut[idx] - 0.01, hRim[idx] + 1.2), brick, tan);
+            quadToward(gb, V3(phi, rOut[idx] - 0.01, -14), V3(phi, rOut[idx], -14), V3(phi, rOut[idx], hRim[idx] + par[idx]), V3(phi, rOut[idx] - 0.01, hRim[idx] + par[idx]), brick, tan);
           }
         }
         // press box on the south rim, video board above the west end
@@ -255,7 +272,7 @@ export const kenanStadium: LandmarkDef = {
           const st = seatsAt(u, v);
           if (st.s < 0) return st.r < st.ri - 0.5 ? fieldY : null;
           if (st.r > st.ro + 0.3) return null;
-          if (st.s > 0.985) return fieldY + st.H + 1.2;
+          if (st.s > 0.985) return fieldY + st.H + st.P;
           return fieldY + WALL0 + (st.H - WALL0) * st.s;
         };
         return { object: obj, colliders, groundAt };
@@ -300,7 +317,7 @@ export const smithCenter: LandmarkDef = {
       radius: Math.max(a, b) + 25,
       replaces: [named.osm],
       replaceInside: ellipse,
-      flatten: [{ poly: ellipse, height: ground, feather: 14 }],
+      flatten: [{ poly: ellipse, height: ground, feather: 4 }], // tight: the walks around it keep their real grade
       clearTrees: [{ x: f.cx, z: f.cz, r: Math.max(a, b) + 4 }],
       build(ctx) {
         const gb = new GeoBuilder();
@@ -310,7 +327,7 @@ export const smithCenter: LandmarkDef = {
           gb.add(g, new THREE.Matrix4().compose(new THREE.Vector3(0, y0, 0), new THREE.Quaternion(), new THREE.Vector3(a, 1, b)), color, false);
           g.dispose();
         };
-        lathe([[1, -2], [1, drumH], [1.012, drumH + 0.3], [1.012, drumH + 1.2], [0.995, drumH + 1.3]], '#ebe7de');
+        lathe([[1, -9], [1, drumH], [1.012, drumH + 0.3], [1.012, drumH + 1.2], [0.995, drumH + 1.3]], '#ebe7de');
         lathe([[1.006, 8.6], [1.006, 10.4]], CAROLINA_BLUE);
         lathe([[1.004, 3.4], [1.004, 6.8]], '#3a4654'); // glass band
         const rise = Math.min(17, Math.min(a, b) * 0.28);

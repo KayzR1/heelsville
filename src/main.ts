@@ -3,7 +3,7 @@ import { loadCampus } from './world/loadCampus';
 import { Game } from './game/Game';
 
 /**
- * Checkpoint 3: walk the campus. (Title screen, quests and the full UI come
+ * Checkpoint 4: walk the campus or fly it as the ram (F). (Title screen, quests and the full UI come
  * in later checkpoints.) Add ?debug to the URL for fps / draw-call stats.
  */
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -23,8 +23,9 @@ loading.remove();
 
 const hint = document.createElement('div');
 hint.className = 'hint';
-hint.textContent = isTouch ? 'Touch controls arrive in a later checkpoint' : 'WASD move · drag to look · wheel zoom · Space jump · Shift sprint';
 ui.appendChild(hint);
+game.hint = hint;
+game.updateHint();
 
 game.start();
 canvas.focus();

@@ -19,7 +19,8 @@ export interface Solid {
   rel?: number;
   x0: number; z0: number; x1: number; z1: number;
 }
-interface Post { x: number; z: number; r: number }
+/** top: absolute height the post reaches (flying over a tree or lamp clears it) */
+interface Post { x: number; z: number; r: number; top?: number }
 interface DeckSeg { ax: number; az: number; ay: number; bx: number; bz: number; by: number; hw: number }
 
 const CELL = 16;
@@ -43,11 +44,14 @@ export class CollisionWorld {
     for (const l of world.landmarks.values()) if (l.built.groundAt) this.surfaces.push(l.built.groundAt);
     if (world.street) {
       for (const r of world.street.solids) this.addSolid(r.poly, 0, 0, undefined, r.rel);
-      for (const p of world.street.posts) this.insert(this.posts, p.x - p.r, p.z - p.r, p.x + p.r, p.z + p.r, p);
+      for (const sp of world.street.posts) {
+        const p: Post = { ...sp, top: t.heightAt(sp.x, sp.z) + 7 }; // lamps, bollards, shelter posts
+        this.insert(this.posts, p.x - p.r, p.z - p.r, p.x + p.r, p.z + p.r, p);
+      }
     }
     for (const tr of world.trees) {
       if (tr.x < this.minX || tr.x > this.maxX || tr.z < this.minZ || tr.z > this.maxZ) continue;
-      const p: Post = { x: tr.x, z: tr.z, r: 0.28 * tr.s + 0.05 };
+      const p: Post = { x: tr.x, z: tr.z, r: 0.28 * tr.s + 0.05, top: t.heightAt(tr.x, tr.z) + tr.h * 0.85 };
       this.insert(this.posts, tr.x - p.r, tr.z - p.r, tr.x + p.r, tr.z + p.r, p);
     }
     for (const d of world.bridges) {
@@ -140,6 +144,7 @@ export class CollisionWorld {
         if (res) { x = res[0]; z = res[1]; moved = true; }
       }
       for (const p of this.at(this.posts, x, z)) {
+        if (p.top !== undefined && p.top <= y + stepUp) continue;
         const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), m = p.r + r;
         if (d < m) {
           if (d < 1e-4) { x += m; } else { x = p.x + (dx / d) * m; z = p.z + (dz / d) * m; }

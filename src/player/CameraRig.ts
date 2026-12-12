@@ -16,6 +16,9 @@ export class CameraRig {
   maxPitch = 1.35;
   /** look sensitivity, radians per pixel */
   sensitivity = 0.0055;
+  /** when set (flying), the camera swings back behind this heading once the player stops dragging */
+  chaseYaw: number | null = null;
+  private lookIdle = 0;
   private readonly focus = new THREE.Vector3();
   private shownDistance = 6.5;
   private initialized = false;
@@ -36,6 +39,11 @@ export class CameraRig {
   update(dt: number, input: Input, target: THREE.Vector3) {
     this.yaw -= input.lookDX * this.sensitivity;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDY * this.sensitivity, this.minPitch, this.maxPitch);
+    this.lookIdle = input.lookDX || input.lookDY ? 0 : this.lookIdle + dt;
+    if (this.chaseYaw !== null && this.lookIdle > 0.9) {
+      const d = Math.atan2(Math.sin(this.chaseYaw - this.yaw), Math.cos(this.chaseYaw - this.yaw));
+      this.yaw += d * (1 - Math.exp(-dt * Math.min(3, (this.lookIdle - 0.9) * 4)));
+    }
     if (input.zoom) this.distance = THREE.MathUtils.clamp(this.distance * (1 + input.zoom * 0.12), this.minDistance, this.maxDistance);
 
     if (!this.initialized) this.snapTo(target);

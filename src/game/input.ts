@@ -74,7 +74,7 @@ export class Input {
     this.moveX = x; this.moveY = y;
     this.jump = k.has('Space') || this.touchJump;
     this.sprint = k.has('ShiftLeft') || k.has('ShiftRight') || this.touchSprint;
-    this.descend = k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyC') || this.touchDescend;
+    this.descend = k.has('KeyC') || k.has('ControlLeft') || this.touchDescend;
   }
   touchJump = false;
   touchSprint = false;

@@ -4,6 +4,8 @@ import { World } from '../world/World';
 import { CollisionWorld } from '../player/collision';
 import { CameraRig } from '../player/CameraRig';
 import { WalkMode } from '../modes/WalkMode';
+import { RamMode } from '../modes/RamMode';
+import { Poof } from '../fx/Poof';
 import type { Mode } from '../modes/Mode';
 import { Input } from './input';
 
@@ -24,7 +26,13 @@ export class Game {
   readonly input: Input;
   readonly rig: CameraRig;
   readonly walk: WalkMode;
+  readonly ram: RamMode;
+  readonly poof = new Poof();
   mode: Mode;
+  /** quests can ground the ram (no flying to the finish line) */
+  ramAllowed = true;
+  /** hint line under the view; Game keeps it in step with the mode */
+  hint: HTMLElement | null = null;
   private acc = 0;
   private time = 0;
   private readonly clock = new THREE.Clock();
@@ -59,6 +67,8 @@ export class Game {
     this.rig = new CameraRig(this.camera, this.collision);
     this.walk = new WalkMode(this.collision, this.rig, !touch);
     this.scene.add(this.walk.character.root);
+    this.ram = new RamMode(this.collision, this.rig, !touch);
+    this.scene.add(this.ram.ram.root, this.poof.mesh);
 
     // start on McCorkle Place, just north of the Old Well, looking toward it
     const well = this.world.landmarks.get('oldWell')?.plan.anchor ?? { x: 0, z: 0 };
@@ -87,9 +97,47 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
+  /** F: turn into the ram (from walking) or touch down (from flying) */
+  toggleRam() {
+    if (this.mode === this.walk) {
+      if (!this.ramAllowed) { this.flash('The ram is grounded right now'); return; }
+      this.switchTo(this.ram);
+    } else if (this.mode === this.ram) {
+      this.ram.land();
+    }
+  }
+
+  private switchTo(next: WalkMode | RamMode) {
+    const from = this.mode;
+    this.poof.play(new THREE.Vector3(from.position.x, from.position.y + 0.9, from.position.z));
+    from.exit();
+    next.enter({ position: from.position.clone(), yaw: from.yaw });
+    this.mode = next;
+    this.updateHint();
+  }
+
+  updateHint() {
+    if (!this.hint) return;
+    this.hint.textContent = this.opts.isTouch
+      ? 'Touch controls arrive in a later checkpoint'
+      : this.mode === this.ram
+        ? 'A/D turn · W throttle · S hover · Space climb · C dive · Shift boost · F land'
+        : 'WASD move · drag to look · wheel zoom · Space jump · Shift sprint · F ram';
+  }
+
+  private flashTimer = 0;
+  /** brief message in the hint line */
+  flash(msg: string) {
+    if (!this.hint) return;
+    this.hint.textContent = msg;
+    clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => this.updateHint(), 2200);
+  }
+
   private frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.input.beginFrame();
+    if (this.input.hit('KeyF')) this.toggleRam();
     this.acc += dt;
     let steps = 0;
     while (this.acc >= STEP && steps < 6) {
@@ -100,9 +148,17 @@ export class Game {
       if (steps === 1) this.input.endFramePresses();
     }
     if (steps === 6) this.acc = 0;
+    if (this.mode === this.ram && this.ram.landed) this.switchTo(this.walk);
+    // field of view: widen with speed in flight
+    const fov = this.mode === this.ram ? this.ram.fov : 60;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 4));
+      this.camera.updateProjectionMatrix();
+    }
+    this.poof.update(dt);
     this.rig.update(dt, this.input, this.mode.focus);
     const camDist = this.camera.position.distanceTo(this.mode.focus);
-    this.walk.character.setOpacity(Math.min(1, Math.max(0.15, (camDist - 0.9) / 1.4)));
+    if (this.mode === this.walk) this.walk.character.setOpacity(Math.min(1, Math.max(0.15, (camDist - 0.9) / 1.4)));
     this.world.update(dt, this.time);
     this.world.followSun(this.mode.position);
     this.world.ground.update(this.renderer, this.mode.position, 1);

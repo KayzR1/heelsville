@@ -1,0 +1,38 @@
+{
+  "name": "heelsville",
+  "version": "1.0.0",
+  "description": "Heelsville: a browser-playable 3D sim of UNC Chapel Hill campus",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "fetch-osm": "tsx scripts/fetch-osm.ts",
+    "fetch-unc": "tsx scripts/fetch-unc.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KayzR1/heelsville.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/KayzR1/heelsville/issues"
+  },
+  "homepage": "https://github.com/KayzR1/heelsville#readme",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pngjs": "^6.0.5",
+    "@types/three": "^0.170.0",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  },
+  "private": true,
+  "type": "module"
+}

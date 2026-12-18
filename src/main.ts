@@ -1,25 +1,27 @@
 import './ui/ui.css';
 import { loadCampus } from './world/loadCampus';
 import { Game } from './game/Game';
+import { QuestSystem } from './quests/QuestSystem';
+import { Minimap } from './ui/Minimap';
+import { TitleScreen } from './ui/TitleScreen';
+import { Save } from './game/save';
 
 /**
- * Checkpoint 4: walk the campus or fly it as the ram (F). (Title screen, quests and the full UI come
- * in later checkpoints.) Add ?debug to the URL for fps / draw-call stats.
+ * Boot: title card while the campus loads, then a slow flyover behind it
+ * until Start. Add ?debug to the URL for fps / draw-call stats.
  */
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui')!;
 const isTouch = matchMedia('(pointer: coarse)').matches;
-const debug = new URLSearchParams(location.search).has('debug');
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
 
-const loading = document.createElement('div');
-loading.className = 'loading';
-loading.innerHTML = '<div><div>Loading Heelsville…</div><div class="bar"><i></i></div></div>';
-document.body.appendChild(loading);
-const bar = loading.querySelector('i')!;
-
-const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => (bar.style.width = `${f * 100}%`));
+const peek = new Save().data;
+const title = new TitleScreen(isTouch, peek.completed.length + peek.discovered.length > 0);
+const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => title.progress(f * 0.9));
 const game = new Game(canvas, loaded, { isTouch, debug });
-loading.remove();
+const quests = new QuestSystem(game);
+const map = new Minimap(game, quests);
 
 const hint = document.createElement('div');
 hint.className = 'hint';
@@ -27,6 +29,25 @@ ui.appendChild(hint);
 game.hint = hint;
 game.updateHint();
 
+// behind the title: a slow orbit over McCorkle Place
+const well = game.world.landmarks.get('oldWell')?.plan.anchor ?? { x: 0, z: 0 };
+const wy = game.world.terrain.heightAt(well.x, well.z);
+let orbit = 0;
+game.locked = true;
+game.camOverride = (dt, cam) => {
+  orbit += dt * 0.05;
+  cam.position.set(well.x + Math.cos(orbit) * 170, wy + 75, well.z + Math.sin(orbit) * 170);
+  cam.lookAt(well.x, wy + 5, well.z);
+};
 game.start();
+
+if (!params.has('skiptitle')) await title.ready();
+title.hide();
+game.camOverride = null;
+game.locked = false;
+game.unlockAudio();
+ui.classList.add('playing');
 canvas.focus();
-(window as unknown as { __hv: unknown }).__hv = { game, world: game.world };
+game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map' : 'Q quests · M map · F fly'}</small>`, 4200);
+
+(window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map };

@@ -8,6 +8,11 @@ import { RamMode } from '../modes/RamMode';
 import { Poof } from '../fx/Poof';
 import type { Mode } from '../modes/Mode';
 import { Input } from './input';
+import { EventBus } from './events';
+import { Save } from './save';
+import { AudioEngine } from '../audio/AudioEngine';
+import { whoosh, windLoop } from '../audio/sfx';
+import { Hud } from '../ui/Hud';
 
 export interface GameOptions {
   isTouch: boolean;
@@ -31,12 +36,26 @@ export class Game {
   mode: Mode;
   /** quests can ground the ram (no flying to the finish line) */
   ramAllowed = true;
+  readonly bus = new EventBus();
+  readonly save = new Save();
+  readonly audio = new AudioEngine();
+  readonly hud: Hud;
+  /** per-frame systems (quests, minimap, effects) */
+  readonly systems: { update(dt: number, time: number): void }[] = [];
+  /** while true the player can't move (cutscenes); modes see a neutral input */
+  locked = false;
+  /** while set, this drives the camera instead of the orbit rig */
+  camOverride: ((dt: number, camera: THREE.PerspectiveCamera) => void) | null = null;
+  /** extra key handlers (map, quest panel): return true to swallow the key */
+  readonly keyHandlers: ((code: string) => boolean)[] = [];
+  private readonly neutral: Input;
+  private wind: ((level: number) => void) | null = null;
+  time = 0;
   /** hint line under the view; Game keeps it in step with the mode */
   hint: HTMLElement | null = null;
   private acc = 0;
-  private time = 0;
   private readonly clock = new THREE.Clock();
-  private readonly hud?: HTMLDivElement;
+  private readonly debugHud?: HTMLDivElement;
   private frames = 0;
   private lastFps = performance.now();
 
@@ -64,6 +83,8 @@ export class Game {
     });
     this.collision = new CollisionWorld(this.world);
     this.input = new Input(canvas);
+    this.hud = new Hud(document.getElementById('ui')!, touch);
+    this.neutral = Object.assign(Object.create(Object.getPrototypeOf(this.input)), { moveX: 0, moveY: 0, jump: false, sprint: false, descend: false, lookDX: 0, lookDY: 0, zoom: 0, stick: null, pressed: new Set(), keys: new Set() }) as Input;
     this.rig = new CameraRig(this.camera, this.collision);
     this.walk = new WalkMode(this.collision, this.rig, !touch);
     this.scene.add(this.walk.character.root);
@@ -80,9 +101,9 @@ export class Game {
     this.rig.pitch = 0.22;
 
     if (opts.debug) {
-      this.hud = document.createElement('div');
-      this.hud.className = 'debug-hud';
-      document.getElementById('ui')!.appendChild(this.hud);
+      this.debugHud = document.createElement('div');
+      this.debugHud.className = 'debug-hud';
+      document.getElementById('ui')!.appendChild(this.debugHud);
     }
     addEventListener('resize', () => this.resize());
   }
@@ -113,7 +134,24 @@ export class Game {
     from.exit();
     next.enter({ position: from.position.clone(), yaw: from.yaw });
     this.mode = next;
+    whoosh(this.audio);
+    this.bus.emit('mode:changed', { mode: next.name });
     this.updateHint();
+  }
+
+  /** start sound (call from the Start tap) */
+  unlockAudio() {
+    this.audio.unlock();
+    if (!this.wind) this.wind = windLoop(this.audio);
+  }
+
+  /** put the walker at x/z facing yaw (fast travel, quest staging) */
+  teleport(x: number, z: number, yaw: number) {
+    if (this.mode === this.ram) this.switchTo(this.walk);
+    const p = new THREE.Vector3(x, this.collision.groundAt(x, z, Infinity), z);
+    this.walk.enter({ position: p, yaw });
+    this.rig.snapTo(this.walk.focus, yaw);
+    this.world.ground.update(this.renderer, this.walk.position, 4);
   }
 
   updateHint() {
@@ -137,11 +175,15 @@ export class Game {
   private frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.input.beginFrame();
-    if (this.input.hit('KeyF')) this.toggleRam();
+    for (const code of ['KeyF', 'KeyE', 'KeyM', 'KeyQ', 'Escape', 'Enter']) {
+      if (!this.input.hit(code)) continue;
+      if (this.keyHandlers.some((h) => h(code))) continue;
+      if (code === 'KeyF' && !this.locked) this.toggleRam();
+    }
     this.acc += dt;
     let steps = 0;
     while (this.acc >= STEP && steps < 6) {
-      this.mode.update(STEP, this.input);
+      this.mode.update(STEP, this.locked ? this.neutral : this.input);
       this.acc -= STEP;
       this.time += STEP;
       steps++;
@@ -156,7 +198,10 @@ export class Game {
       this.camera.updateProjectionMatrix();
     }
     this.poof.update(dt);
-    this.rig.update(dt, this.input, this.mode.focus);
+    if (this.camOverride) this.camOverride(dt, this.camera);
+    else this.rig.update(dt, this.locked ? this.neutral : this.input, this.mode.focus);
+    for (const sys of this.systems) sys.update(dt, this.time);
+    this.wind?.(this.mode === this.ram ? Math.min(1, this.ram.speed / 40) : 0);
     const camDist = this.camera.position.distanceTo(this.mode.focus);
     if (this.mode === this.walk) this.walk.character.setOpacity(Math.min(1, Math.max(0.15, (camDist - 0.9) / 1.4)));
     this.world.update(dt, this.time);
@@ -164,7 +209,7 @@ export class Game {
     this.world.ground.update(this.renderer, this.mode.position, 1);
     this.renderer.render(this.scene, this.camera);
     this.input.endFrame();
-    if (this.hud) this.updateHud();
+    if (this.debugHud) this.updateHud();
   }
 
   private updateHud() {
@@ -174,6 +219,6 @@ export class Game {
     const fps = (this.frames * 1000) / (now - this.lastFps);
     this.frames = 0; this.lastFps = now;
     const i = this.renderer.info.render, p = this.mode.position;
-    this.hud!.textContent = `${fps.toFixed(0)} fps  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${this.mode.name}  x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  y ${p.y.toFixed(1)}`;
+    this.debugHud!.textContent = `${fps.toFixed(0)} fps  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${this.mode.name}  x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  y ${p.y.toFixed(1)}`;
   }
 }

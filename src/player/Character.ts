@@ -17,6 +17,10 @@ export class Character {
   private readonly materials: THREE.MeshLambertMaterial[] = [];
   private faded = 1;
   private bob = 0;
+  /** 0..1: lean over the Old Well's fountain to drink (set by the quest) */
+  drink = 0;
+  /** 0..1: arms up, cheering */
+  cheer = 0;
 
   constructor(shadows: boolean) {
     const mat = (c: string) => {
@@ -102,6 +106,22 @@ export class Character {
       for (const l of [this.legL, this.legR, this.armL, this.armR]) l.rotation.x *= 1 - Math.min(1, dt * 10);
       this.bob = Math.sin(performance.now() / 600) * 0.008;
     }
+    if (this.drink > 0.001) {
+      const d = this.drink;
+      // bend at the hips: torso leans, legs stay planted
+      const a = 0.6 * d, hip = 0.86;
+      this.body.rotation.x = -a;
+      this.body.position.z = hip * Math.sin(a);
+      this.bob = hip * (1 - Math.cos(a));
+      this.legL.rotation.x = this.legR.rotation.x = a;
+      this.armL.rotation.x = THREE.MathUtils.lerp(this.armL.rotation.x, -1.1, d);
+      this.armR.rotation.x = THREE.MathUtils.lerp(this.armR.rotation.x, -0.9, d);
+    }
+    if (this.cheer > 0.001) {
+      const w = Math.sin(performance.now() / 120) * 0.25;
+      this.armL.rotation.z = -2.6 * this.cheer + w; this.armR.rotation.z = 2.6 * this.cheer - w;
+    } else { this.armL.rotation.z = 0; this.armR.rotation.z = 0; }
+    if (this.drink <= 0.001) this.body.position.z = 0;
     this.body.position.y = this.bob;
   }
 }

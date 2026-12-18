@@ -14,6 +14,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #e9c9a4; ove
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; color: var(--ink); -webkit-user-select: none; user-select: none; }
 #ui > * { pointer-events: auto; }
+/* full-screen layers pass touches and drags through to the canvas; only their children catch them */
+#ui > .hud, #ui > .touch, #ui > .hint, #ui > .debug-hud { pointer-events: none; }
 
 .debug-label {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -100%);
@@ -170,3 +172,65 @@ kbd {
 .title .controls { list-style: none; padding: 0; margin: 16px 0 8px; display: grid; gap: 6px; font-size: 14px; }
 .title .quests-blurb { font-size: 13px; font-weight: 700; color: var(--navy); margin: 10px 0 6px; }
 .title .credit { font-size: 11px; opacity: 0.6; margin: 6px 0 0; }
+
+/* ---------------- touch ---------------- */
+.hint:empty { display: none; }
+.touch { position: absolute; inset: 0; pointer-events: none; }
+.touch > * { pointer-events: auto; touch-action: none; }
+.stick {
+  position: absolute; left: -64px; top: -64px; width: 128px; height: 128px; border-radius: 50%; pointer-events: none !important;
+  background: radial-gradient(circle, rgba(255,255,255,0.18), rgba(19,41,75,0.25)); border: 3px solid rgba(255,255,255,0.55);
+}
+.stick i {
+  position: absolute; left: 34px; top: 34px; width: 54px; height: 54px; border-radius: 50%;
+  background: rgba(123,175,212,0.92); border: 3px solid #fff; box-shadow: 0 3px 10px rgba(19,41,75,0.35);
+}
+.tbtn {
+  position: absolute; width: 66px; height: 66px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.8);
+  background: rgba(19,41,75,0.62); color: #fff; display: grid; place-items: center; align-content: center; gap: 0;
+  font: 800 11px ui-rounded, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 4px 12px rgba(19,41,75,0.3); transition: transform 0.08s, background 0.15s;
+}
+.tbtn b { font-size: 22px; line-height: 1; }
+.tbtn.down { transform: scale(0.9); background: rgba(123,175,212,0.95); color: var(--navy); }
+.tbtn.jump { right: calc(18px + var(--safe-r)); bottom: calc(26px + var(--safe-b)); width: 84px; height: 84px; }
+.tbtn.jump b { font-size: 28px; }
+.tbtn.act { right: calc(116px + var(--safe-r)); bottom: calc(22px + var(--safe-b)); opacity: 0.45; }
+.tbtn.act.lit { opacity: 1; background: var(--blue); color: var(--navy); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 10px rgba(123,175,212,0.35); } }
+.tbtn.ram { right: calc(26px + var(--safe-r)); bottom: calc(126px + var(--safe-b)); }
+.tbtn.ram.off { opacity: 0.35; }
+.tbtn.dive { right: calc(116px + var(--safe-r)); bottom: calc(104px + var(--safe-b)); }
+.tbtn.boost { right: calc(196px + var(--safe-r)); bottom: calc(40px + var(--safe-b)); }
+.touch.busy .tbtn:not(.act) { opacity: 0.25; pointer-events: none; }
+
+/* phone layout */
+.is-touch .prompt { bottom: calc(118px + var(--safe-b)); }
+.is-touch .namecard { left: 0; right: 0; margin: 0 auto; top: calc(70px + var(--safe-t)); bottom: auto; }
+.is-touch .hint { bottom: auto; top: calc(60px + var(--safe-t)); }
+.is-touch .action { bottom: calc(130px + var(--safe-b)); }
+@media (max-width: 760px), (max-height: 520px) {
+  .minimap { width: 118px; height: 118px; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); }
+  .counter { width: 118px; right: calc(10px + var(--safe-r)); top: calc(136px + var(--safe-t)); font-size: 11px; padding: 3px 6px; }
+  .quests { width: 196px; left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
+  .quests-list li span { font-size: 13px; }
+  .quests-list li small { font-size: 11px; }
+  .timer { font-size: 26px; }
+  .waypoint { top: calc(46px + var(--safe-t)); }
+  .toasts { top: calc(164px + var(--safe-t)); }
+  .is-touch .namecard { top: calc(164px + var(--safe-t)); }
+  .toast.big { font-size: 19px; padding: 10px 18px; }
+  .namecard { width: min(300px, 88vw); padding: 10px 12px; }
+  .namecard h2 { font-size: 17px; }
+  .namecard p { font-size: 13px; }
+  .fullmap header span { display: none; }
+  .title-card { padding: 18px 18px 12px; }
+  .title .controls { font-size: 13px; }
+}
+@media (max-height: 520px) {
+  .toasts { top: calc(12px + var(--safe-t)); }
+  .is-touch .namecard { top: calc(70px + var(--safe-t)); }
+  .title .controls, .title .quests-blurb { display: none; }
+  .tbtn.jump { width: 72px; height: 72px; }
+  .tbtn.ram { bottom: calc(108px + var(--safe-b)); }
+}

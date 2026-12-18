@@ -156,8 +156,8 @@ export class Game {
 
   updateHint() {
     if (!this.hint) return;
-    this.hint.textContent = this.opts.isTouch
-      ? 'Touch controls arrive in a later checkpoint'
+    this.hint.textContent = document.body.classList.contains('is-touch')
+      ? '' // the buttons say it all; the line only carries brief messages
       : this.mode === this.ram
         ? 'A/D turn · W throttle · S hover · Space climb · C dive · Shift boost · F land'
         : 'WASD move · drag to look · wheel zoom · Space jump · Shift sprint · F ram';

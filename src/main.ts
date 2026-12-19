@@ -5,6 +5,7 @@ import { QuestSystem } from './quests/QuestSystem';
 import { Minimap } from './ui/Minimap';
 import { TitleScreen } from './ui/TitleScreen';
 import { Save } from './game/save';
+import { TouchControls } from './ui/TouchControls';
 
 /**
  * Boot: title card while the campus loads, then a slow flyover behind it
@@ -22,6 +23,8 @@ const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => title.progress(
 const game = new Game(canvas, loaded, { isTouch, debug });
 const quests = new QuestSystem(game);
 const map = new Minimap(game, quests);
+const touch = new TouchControls(game, canvas);
+if (isTouch) { touch.enable(); game.hud.togglePanel(false); }
 
 const hint = document.createElement('div');
 hint.className = 'hint';
@@ -48,6 +51,6 @@ game.locked = false;
 game.unlockAudio();
 ui.classList.add('playing');
 canvas.focus();
-game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map' : 'Q quests · M map · F fly'}</small>`, 4200);
+game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map · 🐏 to fly' : 'Q quests · M map · F fly'}</small>`, 4200);
 
-(window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map };
+(window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map, touch };

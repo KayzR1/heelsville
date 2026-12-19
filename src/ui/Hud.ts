@@ -47,9 +47,12 @@ export class Hud {
     this.action.addEventListener('click', () => this.onAction());
   }
 
+  get promptVisible() { return !this.prompt.classList.contains('hidden'); }
+  get actionVisible() { return !this.action.classList.contains('hidden'); }
+
   setPrompt(text: string | null) {
     if (!text) { this.prompt.classList.add('hidden'); return; }
-    this.prompt.innerHTML = `<kbd>E</kbd> ${text}`;
+    this.prompt.innerHTML = `${document.body.classList.contains('is-touch') ? '' : '<kbd>E</kbd> '}${text}`;
     this.prompt.classList.remove('hidden');
   }
 

@@ -2,7 +2,7 @@
 
 A browser-playable 3D sim of UNC Chapel Hill's campus, built from real OpenStreetMap data, with real building heights (Overture Maps) and real terrain elevation (AWS Terrain Tiles / USGS 3DEP). Inside campus, the ground comes from UNC's own surveyed planimetrics: every sidewalk with its real surface (brick, concrete, flagstone), plus steps, curbs, lots, walls, fences, light poles, benches, the campus tree inventory and official floor counts.
 
-**Status:** Checkpoint 5. A title screen, then walk the campus or fly it as the ram, with four quests, a minimap and fast travel. Progress saves in your browser.
+**Status:** Checkpoint 6. A title screen, then walk the campus or fly it as the ram, with four quests, a minimap and fast travel. Progress saves in your browser. Plays on phones and tablets with touch controls.
 
 | Key | Walking | As the ram |
 | --- | --- | --- |
@@ -15,7 +15,9 @@ A browser-playable 3D sim of UNC Chapel Hill's campus, built from real OpenStree
 | M | map (tap a discovered landmark to fast-travel) | |
 | Q | quest list | |
 
-Drag to look, wheel to zoom. Quests: drink from the Old Well, ring the Bell Tower (within two minutes of the hour it plays the Westminster chime and strikes the hour), rush Franklin Street from the Smith Center (timed; best time saved), and find all 13 landmarks. Add `?debug` for fps and draw calls, or `?skiptitle` to jump straight in. Story counts in `scripts/data/building-stories.json` are hand-curated; corrections welcome. Touch controls come in Checkpoint 6.
+Drag to look, wheel to zoom. Quests: drink from the Old Well, ring the Bell Tower (within two minutes of the hour it plays the Westminster chime and strikes the hour), rush Franklin Street from the Smith Center (timed; best time saved), and find all 13 landmarks. Add `?debug` for fps and draw calls, or `?skiptitle` to jump straight in. Story counts in `scripts/data/building-stories.json` are hand-curated; corrections welcome.
+
+**On a phone or tablet:** put your left thumb down anywhere in the lower-left to get a joystick (push it all the way to sprint). Drag anywhere else to look, and pinch to zoom. The buttons on the right are Jump (Climb as the ram), Ram/Land, Use (it glows when something is in reach), and, as the ram, Dive and Boost. Tap the minimap for the full map. To try it from a phone on the same Wi-Fi, run `npm run dev -- --host` and open the Network URL it prints.
 
 ```bash
 npm install

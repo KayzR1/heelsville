@@ -19,8 +19,9 @@ export class TitleScreen {
          <li><kbd>M</kbd> map &amp; fast travel · <kbd>Q</kbd> quests</li>`;
     this.el.innerHTML = `
       <div class="title-card">
-        <h1>Heels<span>ville</span></h1>
-        <p class="tag">A low-poly stroll (and flight) through UNC Chapel Hill</p>
+        <p class="eyebrow">Chapel Hill, North Carolina · Est. 1789</p>
+        <h1>Heelsville</h1>
+        <p class="tag">A walk (and a flight) through the oldest public university in America, late on an autumn afternoon.</p>
         <div class="bar"><i></i></div>
         <div class="status">Loading the campus…</div>
         <button disabled>Start</button>

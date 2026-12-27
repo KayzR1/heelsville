@@ -1,3 +1,8 @@
+import '@fontsource/eb-garamond/latin-400.css';
+import '@fontsource/eb-garamond/latin-400-italic.css';
+import '@fontsource/eb-garamond/latin-600.css';
+import '@fontsource/barlow-condensed/latin-500.css';
+import '@fontsource/barlow-condensed/latin-600.css';
 import './ui/ui.css';
 import { loadCampus } from './world/loadCampus';
 import { Game } from './game/Game';
@@ -26,6 +31,11 @@ const map = new Minimap(game, quests);
 const touch = new TouchControls(game, canvas);
 if (isTouch) { touch.enable(); game.hud.togglePanel(false); }
 
+if (game.pipeline.opts.post === false) {
+  const v = document.createElement('div');
+  v.className = 'vignette';
+  ui.prepend(v);
+}
 const hint = document.createElement('div');
 hint.className = 'hint';
 ui.appendChild(hint);
@@ -51,6 +61,6 @@ game.locked = false;
 game.unlockAudio();
 ui.classList.add('playing');
 canvas.focus();
-game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map · 🐏 to fly' : 'Q quests · M map · F fly'}</small>`, 4200);
+game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map · Ram to fly' : 'Q quests · M map · F fly'}</small>`, 4200);
 
 (window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map, touch };

@@ -61,7 +61,7 @@ export class BellTowerQuest implements Quest {
       g.camOverride = (_d, cam) => this.spiral(t, cam);
       if (t < 1) return false;
       this.ready = true;
-      g.hud.setAction('🔔 Ring the bell');
+      g.hud.setAction('Ring the bell');
       return true;
     });
   }
@@ -80,7 +80,7 @@ export class BellTowerQuest implements Quest {
     const dur = onHour ? westminster(g.audio, hour) : peal(g.audio);
     g.hud.toast(onHour ? `Westminster chime · ${hour} o'clock` : 'Ding, dong!', 3000);
     const swingFor = Math.min(dur, onHour ? 24 : 5);
-    let t = 0, skip = false;
+    let t = 0, skip = false, lastSwing = 1;
     const skipKey = (code: string) => { if (this.ringing && t > 2 && (code === 'KeyE' || code === 'Escape')) { skip = true; return true; } return false; };
     g.keyHandlers.push(skipKey);
     const orbit0 = Math.atan2(g.camera.position.z - this.top.z, g.camera.position.x - this.top.x);
@@ -88,6 +88,10 @@ export class BellTowerQuest implements Quest {
       (dt) => {
         t += dt;
         this.bell.rotation.z = 0.55 * Math.sin(t * 2.4) * Math.exp(-t * 0.12);
+        // the clapper hits at each end of the swing: you feel it up here
+        const swing = Math.cos(t * 2.4);
+        if (swing * lastSwing < 0) g.rig.shake(0.16 * Math.exp(-t * 0.12));
+        lastSwing = swing;
         g.camOverride = (_d, cam) => {
           const a = orbit0 + t * 0.12;
           cam.position.set(this.top.x + Math.cos(a) * 9.5, this.top.y + 2, this.top.z + Math.sin(a) * 9.5);

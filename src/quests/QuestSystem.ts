@@ -3,6 +3,7 @@ import type { Game } from '../game/Game';
 import { OldWellQuest } from './oldWellQuest';
 import { BellTowerQuest } from './bellTowerQuest';
 import { FranklinRushQuest } from './franklinRushQuest';
+import { BURST } from '../fx/Bursts';
 import { ExplorerQuest } from './explorerQuest';
 
 /** Something the player can walk up to and press E on. */
@@ -81,6 +82,9 @@ export class QuestSystem {
 
   private interact() {
     if (!this.current || this.busy || this.game.locked) return false;
+    // a little burst of warm sparks where you reached out
+    const p = this.game.walk.position;
+    this.game.bursts.emit(new THREE.Vector3(p.x, p.y + 1.1, p.z), 22, BURST.spark);
     this.current.onInteract();
     this.game.hud.setPrompt(null);
     return true;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface, weather, glow } from '../render/surface';
 import type { Terrain } from './terrain';
 import type { Campus } from './campusTypes';
 import { BoxIndex, UK, bbox, type UncData, type UncPoly } from './uncData';
@@ -50,7 +51,7 @@ export function buildStreetscape(unc: UncData, campus: Campus, terrain: Terrain,
   const bIndex = new BoxIndex(opt.buildings.map((p) => ({ p, box: bbox(p) })), 32);
   const inBuilding = (x: number, z: number) => bIndex.query(x, z, x, z).some((e) => pointInRing(x, z, e.p));
 
-  const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const solidMat = surface('concrete', { vertexColors: true });
   const addMesh = (gb: GeoBuilder, name: string, material: THREE.Material = solidMat) => {
     if (!gb.vertexCount) return;
     const g = gb.geometry();
@@ -130,8 +131,8 @@ export function buildStreetscape(unc: UncData, campus: Campus, terrain: Terrain,
       solids.push({ poly: [ax + nx, az + nz, bx + nx, bz + nz, bx - nx, bz - nz, ax - nx, az - nz], rel: isFence ? 1.05 : 0.75 });
     }
   }
-  const fenceMesh = fence.mesh(new THREE.MeshLambertMaterial({ map: fenceTex, alphaTest: 0.5, side: THREE.DoubleSide, color: '#2a2c2e' }), 'fences');
-  const railMesh = rail.mesh(new THREE.MeshLambertMaterial({ color: '#a7a9a8', side: THREE.DoubleSide }), 'guardrails');
+  const fenceMesh = fence.mesh(surface('iron', { map: fenceTex, alphaTest: 0.5, side: THREE.DoubleSide, color: '#2a2c2e' }), 'fences');
+  const railMesh = rail.mesh(surface('metal', { color: '#a7a9a8', side: THREE.DoubleSide, roughness: 0.5, metalness: 0.7 }), 'guardrails');
   for (const m of [fenceMesh, railMesh]) if (m) { m.castShadow = opt.shadows; group.add(m); }
 
   // ---------------- light poles ----------------
@@ -156,8 +157,8 @@ export function buildStreetscape(unc: UncData, campus: Campus, terrain: Terrain,
   const lanternCapG = new THREE.ConeGeometry(0.32, 0.26, lp ? 4 : 6).translate(0, 0.13, 0);
   const globeG = new THREE.IcosahedronGeometry(0.27, lp ? 0 : 1);
   const boxG = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const lit = new THREE.MeshBasicMaterial({ color: GLASS });
-  const painted = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  const lit = glow(GLASS, 4.5);
+  const painted = surface('paint', { color: '#ffffff' });
   const metal = new THREE.Color('#8e9092');
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
   const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number, color?: THREE.Color | string) => {
@@ -212,7 +213,7 @@ export function buildStreetscape(unc: UncData, campus: Campus, terrain: Terrain,
 
   // ---------------- benches ----------------
   const benchGeo = benchGeometry();
-  const benchMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const benchMat = surface('wood', { vertexColors: true });
   const walkPolys = unc.polys.filter((p) => p.kind === UK.SIDEWALK || p.kind === UK.PATIO || p.kind === UK.PAD);
   const walkIndex = new BoxIndex(walkPolys, 32);
   for (const [x, z] of unc.json.benches) {
@@ -419,8 +420,8 @@ function benchFacing(x: number, z: number, near: UncPoly[]): number {
 }
 
 /** low fieldstone walls: world-space stone courses on the sides, smoother capstones on top */
-function stoneMaterial(): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+function stoneMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNor;')
@@ -452,7 +453,10 @@ function stoneMaterial(): THREE.MeshLambertMaterial {
           float joint = 1.0 - smoothstep(0.04, top ? 0.06 : 0.14, st.x);
           vec3 tint = mix(vec3(0.82, 0.8, 0.76), vec3(1.14, 1.06, 0.96), st.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * tint * (1.0 - 0.5 * joint), k);
+          surfH -= joint * 2.0 * k;
+          surfRough = top ? 0.7 : 0.85;
         }`);
   };
-  return m;
+  m.customProgramCacheKey = () => 'stone-v2';
+  return weather(m, 'stone');
 }

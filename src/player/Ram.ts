@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface, type SurfaceKind } from '../render/surface';
 import { BRANDING, CAROLINA_BLUE } from '../game/config';
 
 /**
@@ -20,10 +21,10 @@ export class Ram {
   private t = 0;
 
   constructor(shadows: boolean) {
-    const flat = (c: string) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-    const wool = [flat('#f4efe4'), flat('#ebe4d5'), flat('#fbf8f1')];
-    const face = flat('#efe2cc'), muzzle = flat('#e3cdb2'), dark = flat('#2a2522'), hoof = flat('#3b3330');
-    const horn = flat(BRANDING ? CAROLINA_BLUE : '#cdb68e');
+    const flat = (c: string, kind: SurfaceKind) => surface(kind, { color: c, flatShading: true });
+    const wool = [flat('#e9e3d6', 'wool'), flat('#ded6c6', 'wool'), flat('#efeae0', 'wool')];
+    const face = flat('#e3d5bd', 'skin'), muzzle = flat('#d6bfa3', 'skin'), dark = flat('#2a2522', 'horn'), hoof = flat('#3b3330', 'horn');
+    const horn = flat(BRANDING ? CAROLINA_BLUE : '#cdb68e', 'horn');
     horn.side = THREE.DoubleSide; // the spiral's winding flips with the side
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, m);

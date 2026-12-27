@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { weather } from '../render/surface';
+import { shared } from '../render/globals';
 import type { Campus, Flat } from './campusTypes';
 import type { Terrain } from './terrain';
 import { PALETTE } from '../game/config';
@@ -248,6 +250,8 @@ function archetypes(lowPoly: boolean): THREE.BufferGeometry[] {
   ];
 }
 
+const SUN = new THREE.Vector3(...PALETTE.sunDir).normalize().toArray();
+
 const KIND_PALETTE: string[][] = [
   PALETTE.treeLeaf,
   ['#6c9a3c', '#77a343', '#5f8d36', '#82a848'],
@@ -266,9 +270,21 @@ function mergeColored(parts: [THREE.BufferGeometry, string][]): THREE.BufferGeom
     g.computeVertexNormals();
     c.set(hex);
     const p = g.getAttribute('position'), n = g.getAttribute('normal');
+    // foliage: bend normals toward "out of the crown's center" so a lobe shades like a soft
+    // mass of leaves rather than a faceted gem (trunks keep their own normals)
+    const leafy = hex !== PALETTE.trunk;
+    g.computeBoundingBox();
+    const ctr = g.boundingBox!.getCenter(new THREE.Vector3());
+    const v = new THREE.Vector3(), fn = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      nor.push(n.getX(i), n.getY(i), n.getZ(i));
+      fn.set(n.getX(i), n.getY(i), n.getZ(i));
+      if (leafy) {
+        v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(ctr).normalize();
+        v.y += 0.25;
+        fn.lerp(v.normalize(), 0.7).normalize();
+      }
+      nor.push(fn.x, fn.y, fn.z);
       col.push(c.r, c.g, c.b);
     }
   }
@@ -283,15 +299,45 @@ function mergeColored(parts: [THREE.BufferGeometry, string][]): THREE.BufferGeom
 export function buildTreeMeshes(trees: TreeInstance[], terrain: Terrain, shadows: boolean, lowPoly = false, chunk = 700): THREE.Group {
   const group = new THREE.Group();
   group.name = 'trees';
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', /* glsl */ `
+    sh.uniforms.uTime = shared.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vLeaf;')
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+      {
+        // wind: the whole crown leans and recovers in gusts, leaves flutter on top of that
+        float leaf = step(0.5, color.g);
+        vLeaf = leaf;
+        vec2 at = instanceMatrix[3].xz;
+        float ph = dot(at, vec2(0.071, 0.043));
+        float gust = 0.55 + 0.45 * sin(uTime * 0.31 + ph * 0.2);
+        float sway = (sin(uTime * 1.21 + ph) * 0.7 + sin(uTime * 2.73 + ph * 1.7) * 0.3) * gust;
+        float k = max(position.y - 1.5, 0.0) * 0.014 * (0.35 + 0.65 * leaf);
+        transformed.xz += vec2(0.8, 0.6) * sway * k;
+        transformed += leaf * 0.035 * gust * sin(uTime * 5.3 + position.zxy * 2.7 + ph);
+      }
+      #endif`)
+      .replace('#include <color_vertex>', /* glsl */ `
       vColor = vec3(1.0);
       vColor *= color;
       #ifdef USE_INSTANCING_COLOR
         vColor *= mix(vec3(1.0), instanceColor, step(0.5, color.g)); // tint canopy only
       #endif`);
+    // leaves glow when the low sun is behind them (light through the canopy)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLeaf;')
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+        {
+          vec3 tv = normalize(vSurfW - cameraPosition);
+          float back = pow(max(dot(tv, SUN_DIR), 0.0), 4.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.78, 0.45) * back * 1.1 * vLeaf;
+        }`);
+    sh.fragmentShader = '#define SUN_DIR vec3(' + SUN.map((x) => x.toFixed(4)).join(',') + ')\n' + sh.fragmentShader;
   };
+  mat.customProgramCacheKey = () => 'trees-v3';
+  weather(mat, 'foliage');
   const geos = archetypes(lowPoly);
   const buckets = new Map<string, TreeInstance[]>();
   for (const t of trees) {

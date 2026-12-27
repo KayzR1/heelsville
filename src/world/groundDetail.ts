@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weather } from '../render/surface';
 import type { Terrain } from './terrain';
 import type { GroundPainter } from './groundPainter';
 
@@ -24,7 +25,7 @@ export interface GroundDetailOptions {
 }
 
 export class GroundDetail {
-  readonly material: THREE.MeshLambertMaterial;
+  readonly material: THREE.MeshStandardMaterial;
   private readonly global: THREE.DataTexture;
   private readonly atlas: THREE.DataTexture;
   private readonly tilePx: number;
@@ -130,7 +131,7 @@ export class GroundDetail {
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 function createGroundMaterial(global: THREE.Texture, atlas: THREE.Texture, slotTile: THREE.Vector2[], terrain: Terrain, span: number) {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
   const uniforms = {
     uGlobal: { value: global },
     uAtlas: { value: atlas },
@@ -207,10 +208,12 @@ function createGroundMaterial(global: THREE.Texture, atlas: THREE.Texture, slotT
             c *= mix(vec3(1.0), vec3(1.07, 1.02, 0.82), smoothstep(0.55, 0.9, vnoise(p * 0.06)) * 0.6);
             float blades = vnoise(p * 7.0) * 0.55 + vnoise(p * 19.0) * 0.45;
             c *= mix(1.0, 0.84 + 0.3 * blades, close);
+            surfRough = 0.96; surfH += blades * 1.5 * close;
           } else if (mid == 1) { // concrete
             c *= mix(1.0, 0.95 + 0.08 * vnoise(p * 1.3), midd);
             c *= 1.0 - 0.07 * smoothstep(0.62, 0.92, vnoise(p * 0.45)) * midd;
             c *= mix(1.0, 0.95 + 0.08 * h21(floor(p * 40.0)), near);
+            surfRough = 0.88;
           } else if (mid == 2) { // brick: running bond, sand joints
             vec2 bp = p / vec2(0.2, 0.1);
             bp.x += step(1.0, mod(floor(bp.y), 2.0)) * 0.5;
@@ -220,27 +223,42 @@ function createGroundMaterial(global: THREE.Texture, atlas: THREE.Texture, slotT
             vec3 bt = mix(vec3(0.86, 0.9, 0.95), vec3(1.12, 1.02, 0.94), bh);
             c = mix(c, c * bt * (1.0 - 0.42 * mortar), near);
             c *= mix(1.0, 0.9 + 0.16 * vnoise(p * 0.7), midd);
+            surfRough = 0.84 - 0.12 * vnoise(p * 0.5); // worn smooth along the walking lines
+            surfH -= mortar * 1.6 * near;
           } else if (mid == 3) { // asphalt
-            c *= mix(1.0, 0.88 + 0.2 * vnoise(p * 0.18), midd);
+            float wet = vnoise(p * 0.18);
+            c *= mix(1.0, 0.88 + 0.2 * wet, midd);
             c *= mix(1.0, 0.86 + 0.3 * h21(floor(p * 28.0)), near);
+            // damp patches read darker and slicker
+            float damp = smoothstep(0.62, 0.85, vnoise(p * 0.07 + 3.7));
+            c *= 1.0 - 0.15 * damp;
+            surfRough = mix(0.86, 0.58, damp);
+            surfH += vnoise(p * 5.0) * 0.5 * close;
           } else if (mid == 4) { // flagstone / pavers
             vec2 f = flag(p / 0.55);
             float joint = 1.0 - smoothstep(0.03, 0.09, f.x);
             c = mix(c, c * (0.86 + 0.26 * f.y) * (1.0 - 0.45 * joint), close);
+            surfRough = 0.72 + 0.16 * f.y;
+            surfH -= joint * 1.6 * close;
           } else if (mid == 5) { // gravel / dirt
             c *= mix(1.0, 0.78 + 0.4 * h21(floor(p * 30.0)), near);
             c *= mix(1.0, 0.9 + 0.18 * vnoise(p * 0.9), midd);
+            surfRough = 1.0;
+            surfH += h21(floor(p * 30.0)) * 1.2 * near;
           } else if (mid == 6) { // wood decking
             float pl = p.x / 0.14;
             float gap = 1.0 - smoothstep(0.02, 0.08, fract(pl)) * smoothstep(0.98, 0.92, fract(pl));
             c = mix(c, c * (0.85 + 0.25 * h21(vec2(floor(pl), 0.0))) * (1.0 - 0.5 * gap), close);
+            surfRough = 0.78;
+            surfH -= gap * 1.4 * close;
           } else { // water
             c *= 0.9 + 0.2 * vnoise(p * vec2(0.8, 2.4));
+            surfRough = 0.05;
           }
           diffuseColor.rgb *= c;
         }`,
       );
   };
-  m.customProgramCacheKey = () => 'ground-detail-v2';
-  return m;
+  m.customProgramCacheKey = () => 'ground-detail-v3';
+  return weather(m, 'ground');
 }

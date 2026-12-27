@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface, type SurfaceKind } from '../render/surface';
 import { CAROLINA_BLUE } from '../game/config';
 
 /**
@@ -14,7 +15,7 @@ export class Character {
   private readonly armL: THREE.Group;
   private readonly armR: THREE.Group;
   private phase = 0;
-  private readonly materials: THREE.MeshLambertMaterial[] = [];
+  private readonly materials: THREE.MeshStandardMaterial[] = [];
   private faded = 1;
   private bob = 0;
   /** 0..1: lean over the Old Well's fountain to drink (set by the quest) */
@@ -23,13 +24,13 @@ export class Character {
   cheer = 0;
 
   constructor(shadows: boolean) {
-    const mat = (c: string) => {
-      const m = new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+    const mat = (c: string, kind: SurfaceKind = 'fabric') => {
+      const m = surface(kind, { color: c, flatShading: true });
       this.materials.push(m);
       return m;
     };
-    const skin = mat('#d9a27c'), shirt = mat(CAROLINA_BLUE), shorts = mat('#1d2f52'), shoe = mat('#f1f1ee'),
-      hair = mat('#3b2a1e'), pack = mat('#13294b');
+    const skin = mat('#c99474', 'skin'), shirt = mat(CAROLINA_BLUE), shorts = mat('#1d2f52'), shoe = mat('#e4e2dc', 'paint'),
+      hair = mat('#2f2219', 'hair'), pack = mat('#1a2a44');
     const boxM = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
       mesh.position.set(x, y, z);

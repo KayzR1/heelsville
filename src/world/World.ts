@@ -10,6 +10,7 @@ import { buildBuildingChunks, placeBuildings, type PlacedBuilding } from './buil
 import { createBuildingMaterial, createSky } from './materials';
 import { buildTreeMeshes, generateTrees, type TreeInstance } from './trees';
 import { PALETTE } from '../game/config';
+import { surface } from '../render/surface';
 import { LANDMARKS, type LandmarkDef, type LandmarkPlan, type LandmarkBuilt, type Collider } from './landmarks';
 import { pointInRing, orientedRect, ringArea } from './buildings';
 import { buildBridges, type BridgeDeck } from './bridges';
@@ -29,6 +30,8 @@ export interface WorldQuality {
   maxTrees: number;
   lowPolyTrees: boolean;
   fogFar: number;
+  shadowMapSize: number;
+  shadowExtent: number;
 }
 
 const SKIRT = 2600; // meters of apron beyond the map edge (fades into fog)
@@ -43,7 +46,8 @@ export class World {
   readonly root = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
   readonly sky: THREE.Mesh;
-  readonly fog: THREE.Fog;
+  readonly fog: THREE.FogExp2;
+  readonly hemi: THREE.HemisphereLight;
   /** hand-modeled landmarks that were found in the data, by id */
   readonly landmarks = new Map<string, LandmarkInstance>();
   readonly landmarkColliders: Collider[] = [];
@@ -89,22 +93,29 @@ export class World {
     const clearTrees = planned.flatMap(({ plan }) => plan.clearTrees ?? []);
 
     // --- atmosphere: golden hour ---
-    this.fog = new THREE.Fog(PALETTE.fog, q.fogFar * 0.15, q.fogFar);
+    // height fog (see render/fog.ts): density is the haze at valley level; the far edge fades out entirely
+    this.fog = new THREE.FogExp2(PALETTE.fog, 0.00055);
     scene.fog = this.fog;
     this.sky = createSky(4000);
     scene.add(this.sky);
-    scene.add(new THREE.HemisphereLight('#c4d8ee', '#7d6a48', 1.35));
-    this.sun = new THREE.DirectionalLight(PALETTE.sun, 2.6);
+    // cool sky bounce from above, warm earth bounce from below; the environment map adds the rest
+    this.hemi = new THREE.HemisphereLight('#9fbbdc', '#6e5c3e', 0.35);
+    scene.add(this.hemi);
+    // warm key light: the low golden-hour sun
+    this.sun = new THREE.DirectionalLight(PALETTE.sun, 3.8);
     this.sun.position.copy(this.sunOffset);
     scene.add(this.sun, this.sun.target);
     if (q.shadows) {
       this.sun.castShadow = true;
       const s = this.sun.shadow;
-      s.mapSize.set(2048, 2048);
-      s.camera.left = -140; s.camera.right = 140; s.camera.top = 140; s.camera.bottom = -140;
+      s.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      const e = q.shadowExtent;
+      s.camera.left = -e; s.camera.right = e; s.camera.top = e; s.camera.bottom = -e;
       s.camera.near = 50; s.camera.far = 1200;
-      s.bias = -0.0006;
-      s.normalBias = 0.5;
+      s.bias = -0.0005;
+      s.normalBias = 0.35 * (e / 140) * (2048 / q.shadowMapSize);
+      s.radius = 3; // softer penumbra (PCF soft)
+      s.blurSamples = 12;
     }
 
     // --- terrain with painted ground + skirt beyond the edge ---
@@ -136,7 +147,8 @@ export class World {
 
     // --- trees ---
     this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: q.lowPolyTrees ? EDGE_FOREST * 0.6 : EDGE_FOREST, edgeSpacing: q.lowPolyTrees ? 19 : 13, clear: clearTrees, unc: this.unc });
-    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 700));
+    // phones: trees skip the shadow pass (by far its biggest cost); buildings, props and people still cast
+    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows && !q.lowPolyTrees, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 700));
 
     // --- landmarks, phase 2: build the models ---
     const lmRoot = new THREE.Group();
@@ -219,7 +231,7 @@ export class World {
     }
     g.setIndex(idx);
     g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const m = new THREE.Mesh(g, surface('ground', { vertexColors: true }));
     m.name = 'skirt';
     m.receiveShadow = false; // outside the shadow frustum: would streak
     return m;
@@ -232,9 +244,18 @@ export class World {
 
   /** Keep the shadow camera centered on what the player sees. */
   followSun(target: THREE.Vector3) {
-    this.sun.target.position.copy(target);
-    this.sun.position.copy(target).add(this.sunOffset);
+    // snap to whole shadow-map texels in light space so shadow edges don't crawl as you move
+    const s = this.sun.shadow;
+    const texel = (s.camera.right - s.camera.left) / s.mapSize.x;
+    const d = this.sunOffset.clone().normalize();
+    const r = new THREE.Vector3(0, 1, 0).cross(d).normalize();
+    const u = d.clone().cross(r);
+    const a = Math.round(target.dot(r) / texel) * texel, b = Math.round(target.dot(u) / texel) * texel, c = target.dot(d);
+    const t = this.snapped.copy(r).multiplyScalar(a).addScaledVector(u, b).addScaledVector(d, c);
+    this.sun.target.position.copy(t);
+    this.sun.position.copy(t).add(this.sunOffset);
   }
+  private readonly snapped = new THREE.Vector3();
 }
 
 /** UNC's facility records: official floor counts and building names. */

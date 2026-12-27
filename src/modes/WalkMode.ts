@@ -27,6 +27,8 @@ export class WalkMode implements Mode {
   yaw = 0;
   private readonly vel = new THREE.Vector3();
   private grounded = false;
+  /** called on touchdown with the downward speed (m/s) */
+  onLand: ((impact: number) => void) | null = null;
   private coyote = 0; // brief grace to jump just after walking off an edge
   private jumpBuffer = 0;
   private readonly tmp = new THREE.Vector3();
@@ -106,6 +108,7 @@ export class WalkMode implements Mode {
       const g2 = c.groundAt(p.x, p.z, Math.max(p.y, p.y - this.vel.y * dt) + STEP_UP * 0.5);
       if (p.y <= g2) {
         p.y = g2;
+        if (this.vel.y < -3) this.onLand?.(-this.vel.y);
         this.vel.y = 0;
         this.grounded = true;
       } else {

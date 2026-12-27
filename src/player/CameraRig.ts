@@ -22,12 +22,50 @@ export class CameraRig {
   private readonly focus = new THREE.Vector3();
   private shownDistance = 6.5;
   private initialized = false;
+  /** 0..1 shake energy; the visible shake goes with its square, so small knocks stay subtle */
+  private trauma = 0;
+  private shakeT = 0;
+  private bobPhase = 0;
+  private bobAmt = 0;
+  private breath = 0;
+  /** set each frame by the game: how the player is moving (drives head bob) */
+  motion = { speed: 0, grounded: true, flying: false };
 
   constructor(readonly camera: THREE.PerspectiveCamera, private readonly collision: CollisionWorld) {}
 
   /** the horizontal direction the camera looks along (for camera-relative movement) */
   forward(out = new THREE.Vector3()) {
     return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+  }
+
+  /** knock the camera: 0.1 = footfall after a jump, 0.4 = a heavy landing */
+  shake(amount: number) {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /**
+   * Handheld feel, applied after whatever placed the camera this frame (orbit or cutscene):
+   * a slow breathing drift, a walking bob in step with the stride, and shake.
+   */
+  applyFeel(dt: number, withBob: boolean) {
+    const cam = this.camera;
+    this.shakeT += dt;
+    this.breath += dt;
+    const m = this.motion;
+    const target = withBob && m.grounded && !m.flying ? Math.min(1, m.speed / 6) : 0;
+    this.bobAmt += (target - this.bobAmt) * (1 - Math.exp(-dt * 6));
+    // stride: ~1.9 steps/s walking, faster when running
+    this.bobPhase += dt * (5.5 + m.speed * 0.9);
+    const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.045 * this.bobAmt;
+    const bobX = Math.sin(this.bobPhase) * 0.025 * this.bobAmt;
+    const roll = Math.sin(this.bobPhase) * 0.004 * this.bobAmt + Math.sin(this.breath * 0.6) * 0.0025;
+    const t = this.trauma * this.trauma;
+    const n = (f: number, o: number) => Math.sin(this.shakeT * f + o) * 0.6 + Math.sin(this.shakeT * f * 2.17 + o * 1.3) * 0.4;
+    cam.translateX(bobX + t * 0.12 * n(31, 1.2));
+    cam.translateY(bobY + Math.sin(this.breath * 0.9) * 0.012 + t * 0.12 * n(29, 4.1));
+    cam.rotateZ(roll + t * 0.03 * n(23, 7.7));
+    cam.rotateX(t * 0.02 * n(27, 2.9));
+    this.trauma = Math.max(0, this.trauma - dt * 1.4);
   }
 
   snapTo(target: THREE.Vector3, yaw?: number) {

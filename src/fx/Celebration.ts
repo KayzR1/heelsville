@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface } from '../render/surface';
 import { CAROLINA_BLUE } from '../game/config';
 
 let dotTex: THREE.Texture | null = null;
@@ -25,7 +26,7 @@ export class Bonfire {
   private readonly glow: THREE.Mesh;
 
   constructor() {
-    const wood = new THREE.MeshLambertMaterial({ color: '#5b3a24', flatShading: true });
+    const wood = surface('wood', { color: '#4a3020', flatShading: true });
     for (let i = 0; i < 7; i++) {
       const log = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 2.2, 6), wood);
       const a = (i / 7) * Math.PI * 2;
@@ -36,7 +37,7 @@ export class Bonfire {
     const cols = ['#ff7a18', '#ffb43a', '#ffd76a', '#ff5a1f'];
     for (let i = 0; i < 9; i++) {
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.5 + (i % 3) * 0.2, 2.2 + (i % 4) * 0.5, 5),
-        new THREE.MeshBasicMaterial({ color: cols[i % 4], transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[i % 4]).multiplyScalar(3.2), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
       const a = i * 2.4;
       f.position.set(Math.cos(a) * 0.35 * (i % 3), 1.3, Math.sin(a) * 0.35 * (i % 3));
       this.flames.push(f);
@@ -52,7 +53,7 @@ export class Bonfire {
     for (let i = 0; i < n; i++) { pos[i * 3 + 1] = Math.random() * 8; this.emberV[i] = 1 + Math.random() * 2; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.embers = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ff9a2e', size: 0.22, map: dot(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.embers = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color('#ff9a2e').multiplyScalar(3), size: 0.22, map: dot(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.group.add(this.embers);
     this.group.name = 'bonfire';
   }
@@ -64,7 +65,8 @@ export class Bonfire {
       f.position.y = 1.1 * k + 0.3;
       f.rotation.y += dt * (i % 2 ? 1.5 : -1.2);
     });
-    (this.glow.material as THREE.MeshBasicMaterial).opacity = 0.26 + 0.06 * Math.sin(time * 9);
+    // irregular firelight on the street (several incommensurate flickers)
+    (this.glow.material as THREE.MeshBasicMaterial).opacity = 0.24 + 0.05 * Math.sin(time * 9) + 0.04 * Math.sin(time * 23.7 + 1.3) + 0.03 * Math.sin(time * 4.1);
     const p = this.embers.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
       let y = p.getY(i) + this.emberV[i] * dt;

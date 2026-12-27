@@ -1,6 +1,8 @@
+import * as THREE from 'three';
 import type { Quest, QuestSystem } from './QuestSystem';
 import { slurp } from '../audio/sfx';
 import { confetti } from '../ui/Confetti';
+import { BURST } from '../fx/Bursts';
 
 /** Drink from the Old Well: by campus legend, a sip on the first day of classes means straight A's. */
 export class OldWellQuest implements Quest {
@@ -27,7 +29,15 @@ export class OldWellQuest implements Quest {
     let sipped = false;
     this.qs.run(
       this.qs.wait(0.5, (t) => { ch.drink = t; }),
-      this.qs.wait(1.6, (t) => { if (t > 0.1 && !sipped) { sipped = true; slurp(g.audio); } }),
+      this.qs.wait(1.6, (t) => {
+        if (t > 0.1 && !sipped) {
+          sipped = true;
+          slurp(g.audio);
+          // water splashing in the basin
+          const w = g.world.landmarks.get('oldWell')!.plan.anchor, y = g.walk.position.y;
+          for (let k = 0; k < 3; k++) setTimeout(() => g.bursts.emit(new THREE.Vector3(w.x, y + 1.0, w.z), 14, BURST.splash), k * 260);
+        }
+      }),
       this.qs.wait(0.5, (t) => { ch.drink = 1 - t; }),
       this.qs.once(() => {
         ch.drink = 0;

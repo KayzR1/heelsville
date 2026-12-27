@@ -22,6 +22,8 @@
   },
   "homepage": "https://github.com/KayzR1/heelsville#readme",
   "dependencies": {
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "@fontsource/eb-garamond": "^6.0.1",
     "three": "^0.170.0"
   },
   "devDependencies": {

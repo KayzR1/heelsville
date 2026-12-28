@@ -1,3 +1,4 @@
+import { dbg } from './debugFlags';
 import * as THREE from 'three';
 import { shared } from './globals';
 
@@ -63,7 +64,8 @@ export function weather<T extends THREE.MeshStandardMaterial>(m: T, kind: Surfac
   const prev = m.onBeforeCompile;
   const prevKey = m.customProgramCacheKey();
   const hi = shared.tier === 'high';
-  const uSurf = { value: new THREE.Vector4(p.grit, p.rvar, hi ? p.bump : 0, p.scale) };
+  const w = dbg.noweather ? 0 : 1;
+  const uSurf = { value: new THREE.Vector4(p.grit * w, p.rvar * w, hi && !dbg.nobump ? p.bump * w : 0, p.scale) };
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
     shader.uniforms.uSurf = uSurf;

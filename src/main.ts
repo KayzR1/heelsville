@@ -11,6 +11,7 @@ import { Minimap } from './ui/Minimap';
 import { TitleScreen } from './ui/TitleScreen';
 import { Save } from './game/save';
 import { TouchControls } from './ui/TouchControls';
+import { activeDebugFlags } from './render/debugFlags';
 
 /**
  * Boot: title card while the campus loads, then a slow flyover behind it
@@ -35,6 +36,12 @@ if (game.pipeline.opts.post === false) {
   const v = document.createElement('div');
   v.className = 'vignette';
   ui.prepend(v);
+}
+if (activeDebugFlags.length) {
+  const f = document.createElement('div');
+  f.className = 'debug-flags';
+  f.textContent = activeDebugFlags.join(' · ');
+  ui.appendChild(f);
 }
 const hint = document.createElement('div');
 hint.className = 'hint';

@@ -34,7 +34,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #2a221a; ove
 #ui { position: fixed; inset: 0; pointer-events: none; color: var(--bone); -webkit-user-select: none; user-select: none; }
 #ui > * { pointer-events: auto; }
 /* full-screen layers pass touches and drags through to the canvas; only their children catch them */
-#ui > .hud, #ui > .touch, #ui > .hint, #ui > .debug-hud, #ui > .vignette { pointer-events: none; }
+#ui > .hud, #ui > .touch, #ui > .hint, #ui > .debug-hud, #ui > .debug-flags, #ui > .vignette { pointer-events: none; }
+.debug-flags { position: absolute; left: 50%; transform: translateX(-50%); top: calc(8px + var(--safe-t)); font: 600 12px/1 ui-monospace, Menlo, monospace; color: #ffd08a; background: rgba(0, 0, 0, 0.55); padding: 4px 8px; z-index: 6; }
 button { font: inherit; color: inherit; }
 
 /* phones skip the post-processing pass: the vignette is painted here instead */

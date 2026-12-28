@@ -1,3 +1,4 @@
+import { dbg } from '../render/debugFlags';
 import * as THREE from 'three';
 import { weather } from '../render/surface';
 import type { Terrain } from './terrain';
@@ -199,9 +200,9 @@ function createGroundMaterial(global: THREE.Texture, atlas: THREE.Texture, slotT
           // patterns use wrapped coordinates: hashes of big numbers lose float precision (streaks)
           vec2 p = mod(wp, 400.0);
 
-          float near = 1.0 - smoothstep(0.015, 0.07, fw);   // brick-size detail
-          float close = 1.0 - smoothstep(0.05, 0.3, fw);    // ~decimeter detail
-          float midd = 1.0 - smoothstep(0.3, 2.5, fw);      // meter-scale variation
+          float near = ${dbg.nodetail ? '0.0 * ' : ''}(1.0 - smoothstep(0.015, 0.07, fw));   // brick-size detail
+          float close = ${dbg.nodetail ? '0.0 * ' : ''}(1.0 - smoothstep(0.05, 0.3, fw));    // ~decimeter detail
+          float midd = ${dbg.nodetail ? '0.0 * ' : ''}(1.0 - smoothstep(0.3, 2.5, fw));      // meter-scale variation
           if (mid == 0) { // grass
             float gm = vnoise(p * 0.35) * 0.6 + vnoise(p * 1.7) * 0.4;
             c *= mix(1.0, 0.84 + 0.3 * gm, midd);

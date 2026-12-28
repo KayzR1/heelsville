@@ -131,7 +131,7 @@ export class Game {
     this.rig.snapTo(this.walk.focus, Math.PI);
     this.rig.pitch = 0.22;
 
-    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch, samples: 4 });
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch, samples: 0 });
 
     if (opts.debug) {
       this.debugHud = document.createElement('div');

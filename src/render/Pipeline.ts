@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { dbg } from './debugFlags';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 export interface PipelineOptions {
@@ -233,7 +234,7 @@ const OUT_FRAG = /* glsl */ `
       wsum += w;
     }
     ao = ao / wsum;
-    c *= mix(1.0, ao, 0.85);
+    c *= mix(1.0, ao, ${dbg.noao ? '0.0' : '0.85'});
     if (uDebug > 0.5) { gl_FragColor = vec4(vec3(ao), 1.0); return; }
 
     gl_FragColor = vec4(c, 1.0);
@@ -253,5 +254,5 @@ const OUT_FRAG = /* glsl */ `
     gl_FragColor.rgb *= mix(0.78, 1.0, vig);
     float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
     float g = grain(gl_FragCoord.xy, fract(uTime * 7.31) * 91.0) - 0.5;
-    gl_FragColor.rgb += g * 0.035 * (1.0 - lum * 0.6);
+    gl_FragColor.rgb += g * ${dbg.nograin ? '0.0' : '0.035'} * (1.0 - lum * 0.6);
   }`;

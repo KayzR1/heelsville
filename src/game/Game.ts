@@ -17,6 +17,7 @@ import { whoosh, windLoop } from '../audio/sfx';
 import { Hud } from '../ui/Hud';
 import { shared } from '../render/globals';
 import { installHeightFog } from '../render/fog';
+import { dbg } from '../render/debugFlags';
 import { Pipeline } from '../render/Pipeline';
 import { createSky } from '../world/materials';
 
@@ -72,12 +73,12 @@ export class Game {
     const touch = opts.isTouch;
     shared.tier = touch ? 'low' : 'high';
     // haze that pools in the valleys; must be patched in before any material compiles
-    installHeightFog({ baseHeight: 45, falloff: 1 / 70, farFade: touch ? 1700 : 2400 });
+    if (!dbg.nofog) installHeightFog({ baseHeight: 45, falloff: 1 / 70, farFade: touch ? 1700 : 2400 });
     // the high tier antialiases in its HDR target instead of the canvas
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: touch, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2));
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !dbg.noshadow;
     this.renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     // filmic response: rich golden-hour highlights, no clipped whites
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -96,7 +97,7 @@ export class Game {
       groundTexSize: touch ? 2048 : 4096,
       groundAtlasSize: touch ? 2048 : 4096,
       terrainStep: 2,
-      shadows: true,
+      shadows: !dbg.noshadow,
       shadowMapSize: touch ? 1024 : 2048,
       shadowExtent: touch ? 70 : 140,
       anisotropy: this.renderer.capabilities.getMaxAnisotropy(),
@@ -131,7 +132,7 @@ export class Game {
     this.rig.snapTo(this.walk.focus, Math.PI);
     this.rig.pitch = 0.22;
 
-    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch, samples: 0 });
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch && !dbg.nopost, samples: 0 });
 
     if (opts.debug) {
       this.debugHud = document.createElement('div');

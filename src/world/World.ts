@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shared } from '../render/globals';
 import type { Campus } from './campusTypes';
 import type { LoadedCampus } from './loadCampus';
 import { Terrain } from './terrain';
@@ -92,6 +93,16 @@ export class World {
     const holes = planned.flatMap(({ plan }) => plan.holes ?? []);
     const clearTrees = planned.flatMap(({ plan }) => plan.clearTrees ?? []);
 
+    // ground height field for contact shading on every material (render/surface.ts)
+    {
+      const t = this.terrain, { tex, min } = t.heightTexture();
+      shared.uGroundH.value = tex;
+      shared.uGroundBox.value.set(t.x0, t.z0, 1 / t.width, 1 / t.depth);
+      shared.uGroundInfo.value.set(t.nx, t.nz, min, 0);
+    }
+    // trees first: the ground painter shades the ground under them
+    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: q.lowPolyTrees ? EDGE_FOREST * 0.6 : EDGE_FOREST, edgeSpacing: q.lowPolyTrees ? 19 : 13, clear: clearTrees, unc: this.unc });
+
     // --- atmosphere: golden hour ---
     // height fog (see render/fog.ts): density is the haze at valley level; the far edge fades out entirely
     this.fog = new THREE.FogExp2(PALETTE.fog, 0.00055);
@@ -119,7 +130,7 @@ export class World {
     }
 
     // --- terrain with painted ground + skirt beyond the edge ---
-    this.ground = new GroundDetail(new GroundPainter(this.campus, this.unc), this.terrain, {
+    this.ground = new GroundDetail(new GroundPainter(this.campus, this.unc, this.trees), this.terrain, {
       globalSize: q.groundTexSize, atlasSize: q.groundAtlasSize, anisotropy: q.anisotropy,
     });
     const ground = new THREE.Mesh(this.terrain.buildGeometry(q.terrainStep, holes), this.ground.material);
@@ -146,7 +157,6 @@ export class World {
     }
 
     // --- trees ---
-    this.trees = generateTrees(this.campus, this.terrain, { maxTrees: q.maxTrees, edgeBand: q.lowPolyTrees ? EDGE_FOREST * 0.6 : EDGE_FOREST, edgeSpacing: q.lowPolyTrees ? 19 : 13, clear: clearTrees, unc: this.unc });
     // phones: trees skip the shadow pass (by far its biggest cost); buildings, props and people still cast
     this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows && !q.lowPolyTrees, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 700));
 

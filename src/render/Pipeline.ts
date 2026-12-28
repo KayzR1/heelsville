@@ -5,17 +5,21 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 export interface PipelineOptions {
   /** full chain: HDR target, ambient occlusion, bloom, grade. Off = direct render (phones). */
   post: boolean;
-  /** MSAA samples on the HDR target */
+  /**
+   * MSAA samples on the HDR target. Keep 0: on macOS (ANGLE/Metal) the resolved
+   * multisample depth comes back too coarse for AO, which then draws horizontal
+   * contour lines across flat ground. Edges get FXAA in the composite instead.
+   */
   samples: number;
 }
 
 /**
  * Frame renderer.
  *
- * High tier: scene -> HDR target (MSAA, depth texture)
+ * High tier: scene -> HDR target (float depth texture, no MSAA: see samples)
  *   -> SSAO from depth alone (half resolution, no second geometry pass)
  *   -> bloom from pixels far brighter than any lit surface (lamps, sun, fire)
- *   -> composite: AO (depth-aware blur), ACES filmic, vignette, film grain.
+ *   -> composite: FXAA, AO (depth-aware blur), ACES filmic, vignette, film grain.
  * Low tier: a direct render with ACES; the vignette comes from CSS.
  */
 export class Pipeline {
@@ -55,6 +59,7 @@ export class Pipeline {
         tAO: { value: this.aoRT.texture },
         tDepth: { value: depth },
         uTexel: { value: new THREE.Vector2() },
+        uPx: { value: new THREE.Vector2() },
         uTime: { value: 0 },
         uNear: { value: camera.near },
         uFar: { value: camera.far },
@@ -79,6 +84,7 @@ export class Pipeline {
     this.bloom!.setSize(W, H);
     this.aoMat!.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1));
     this.outMat!.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1));
+    this.outMat!.uniforms.uPx.value.set(1 / W, 1 / H);
   }
 
   render(time: number) {
@@ -160,12 +166,15 @@ const AO_FRAG = /* glsl */ `
       float t = (float(i) + 0.5) / float(N_S);
       float a = t * 6.2831853 * 3.0 + rot;
       vec2 off = vec2(cos(a) * xs, sin(a)) * rad * t;
-      vec3 Q = viewPos(vUv + off);
+      vec2 suv = vUv + off;
+      // off-screen samples would read the clamped edge row (a false wall along the border)
+      if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) continue;
+      vec3 Q = viewPos(suv);
       vec3 v = Q - P;
       float vv = dot(v, v);
       float vn = dot(v, N);
       float falloff = max(0.0, 1.0 - vv / (uRadius * uRadius * 4.0));
-      sum += max(0.0, vn + P.z * 0.0015) / (vv + 0.02) * falloff;
+      sum += max(0.0, vn - (0.01 + 0.002 * -P.z + 0.00006 * P.z * P.z)) / (vv + 0.02) * falloff;
     }
     float ao = max(0.0, 1.0 - 2.8 * sum / float(N_S));
     gl_FragColor = vec4(vec3(pow(ao, 1.3)), 1.0);
@@ -176,6 +185,7 @@ const OUT_FRAG = /* glsl */ `
   uniform sampler2D tAO;
   uniform sampler2D tDepth;
   uniform vec2 uTexel;
+  uniform vec2 uPx;
   uniform float uTime;
   uniform float uNear;
   uniform float uFar;
@@ -190,8 +200,28 @@ const OUT_FRAG = /* glsl */ `
   float grain(vec2 p, float t) {
     return fract(sin(dot(p + t, vec2(12.9898, 78.233))) * 43758.5453);
   }
+  // FXAA (console-style): smooths geometric edges now that the target has no MSAA
+  float fxl(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return l / (1.0 + l); }
+  vec3 fxaa(vec2 uv) {
+    vec3 cM = texture2D(tScene, uv).rgb;
+    float lNW = fxl(texture2D(tScene, uv + vec2(-1.0, -1.0) * uPx).rgb);
+    float lNE = fxl(texture2D(tScene, uv + vec2(1.0, -1.0) * uPx).rgb);
+    float lSW = fxl(texture2D(tScene, uv + vec2(-1.0, 1.0) * uPx).rgb);
+    float lSE = fxl(texture2D(tScene, uv + vec2(1.0, 1.0) * uPx).rgb);
+    float lM = fxl(cM);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.03, lMax * 0.12)) return cM;
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float red = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * uPx;
+    vec3 a = 0.5 * (texture2D(tScene, uv - dir * (1.0 / 6.0)).rgb + texture2D(tScene, uv + dir * (1.0 / 6.0)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture2D(tScene, uv - dir * 0.5).rgb + texture2D(tScene, uv + dir * 0.5).rgb);
+    float lB = fxl(b);
+    return (lB < lMin || lB > lMax) ? a : b;
+  }
   void main() {
-    vec3 c = texture2D(tScene, vUv).rgb;
+    vec3 c = fxaa(vUv);
     // depth-aware 4x4 blur of the half-res AO
     float z0 = linDepth(vUv);
     float ao = 0.0, wsum = 0.0;

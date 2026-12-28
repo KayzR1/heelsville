@@ -130,6 +130,15 @@ const FS_VERT = /* glsl */ `
  * Scalable ambient obscurance (McGuire et al.) from the depth buffer alone:
  * view-space positions are rebuilt from depth, normals from neighboring depths.
  */
+const DQ = Number(new URLSearchParams(location.search).get('depthq') || 0);
+/** depth read; ?depthq=N simulates an N-bit depth buffer (to reproduce coarse-depth GPUs) */
+const READ_DEPTH = /* glsl */ `
+  float readDepth(sampler2D t, vec2 uv) {
+    float d = texture2D(t, uv).x;
+    ${DQ ? `d = floor(d * ${(2 ** DQ).toFixed(1)} + 0.5) / ${(2 ** DQ).toFixed(1)};` : ''}
+    return d;
+  }`;
+
 const AO_FRAG = /* glsl */ `
   uniform sampler2D tDepth;
   uniform mat4 uProj;
@@ -137,14 +146,15 @@ const AO_FRAG = /* glsl */ `
   uniform vec2 uTexel;
   uniform float uRadius;
   varying vec2 vUv;
+  ${READ_DEPTH}
 
   vec3 viewPos(vec2 uv) {
-    float d = texture2D(tDepth, uv).x;
+    float d = readDepth(tDepth, uv);
     vec4 p = uInvProj * vec4(vec3(uv, d) * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;
   }
   void main() {
-    float d0 = texture2D(tDepth, vUv).x;
+    float d0 = readDepth(tDepth, vUv);
     if (d0 >= 0.99999) { gl_FragColor = vec4(1.0); return; }
     vec3 P = viewPos(vUv);
     // normal from the smaller of the two neighbor differences on each axis (keeps silhouettes clean)
@@ -157,9 +167,10 @@ const AO_FRAG = /* glsl */ `
     float rad = uRadius * uProj[1][1] * 0.5 / -P.z;
     rad = min(rad, 0.12);
     if (rad < uTexel.y * 1.5) { gl_FragColor = vec4(1.0); return; }
-    // per-pixel rotation on a 4x4 pattern (the composite blur removes it)
+    // per-pixel rotation on an exact 4x4 tile: the composite averages each tile
+    // whole, so any direction-dependent error cancels instead of striping
     vec2 pix = floor(gl_FragCoord.xy);
-    float rot = (mod(pix.x, 4.0) * 4.0 + mod(pix.y, 4.0)) * (6.2831853 / 16.0) + fract(sin(dot(pix, vec2(12.9, 78.2))) * 437.5) * 0.4;
+    float rot = (mod(pix.x, 4.0) + mod(pix.y, 4.0) * 4.0) * (6.2831853 / 16.0);
     const int N_S = 12;
     float sum = 0.0;
     float xs = uTexel.x / uTexel.y; // y-uv units to x-uv units
@@ -192,9 +203,10 @@ const OUT_FRAG = /* glsl */ `
   uniform float uFar;
   uniform float uDebug;
   varying vec2 vUv;
+  ${READ_DEPTH}
 
   float linDepth(vec2 uv) {
-    float d = texture2D(tDepth, uv).x;
+    float d = readDepth(tDepth, uv);
     float z = d * 2.0 - 1.0;
     return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
   }
@@ -223,13 +235,16 @@ const OUT_FRAG = /* glsl */ `
   }
   void main() {
     vec3 c = fxaa(vUv);
-    // depth-aware 4x4 blur of the half-res AO
+    // blur the half-res AO over exactly one 4x4 tile of AO texels (texel
+    // centers, equal weights) so the rotation pattern cancels completely;
+    // only real depth breaks (silhouettes) are left out
     float z0 = linDepth(vUv);
+    vec2 base = floor(vUv / uTexel - 1.5) + 0.5;
     float ao = 0.0, wsum = 0.0;
-    for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) {
-      vec2 uv = vUv + (vec2(x, y) + 0.5) * uTexel;
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+      vec2 uv = (base + vec2(x, y)) * uTexel;
       float z = linDepth(uv);
-      float w = 1.0 / (1e-3 + abs(z - z0) / z0 * 40.0);
+      float w = abs(z - z0) < z0 * 0.12 ? 1.0 : 0.002;
       ao += texture2D(tAO, uv).r * w;
       wsum += w;
     }

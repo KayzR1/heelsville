@@ -50,7 +50,7 @@ export class Minimap {
 
     this.full = document.createElement('div');
     this.full.className = 'fullmap hidden';
-    this.full.innerHTML = `<header><b>Campus map</b><span>Tap a discovered landmark to travel there</span><button aria-label="Close">✕</button></header>`;
+    this.full.innerHTML = `<header><b>The University of North Carolina at Chapel Hill</b><span>Choose a discovered landmark to travel there</span><button aria-label="Close">Close</button></header>`;
     this.fcan = document.createElement('canvas');
     this.full.appendChild(this.fcan);
     this.fctx = this.fcan.getContext('2d')!;
@@ -146,15 +146,15 @@ export class Minimap {
       const px = sx(l.x), py = sz(l.z), found = save.hasFound(l.id);
       this.pins.push({ id: l.id, title: l.title, x: l.x, z: l.z, px, py });
       c.beginPath(); c.arc(px, py, found ? 9 : 8, 0, Math.PI * 2);
-      c.fillStyle = found ? '#7bafd4' : '#8a8a8a'; c.fill();
-      c.lineWidth = 2.5; c.strokeStyle = found ? '#13294b' : '#ffffff'; c.stroke();
-      c.font = '800 11px ui-rounded, system-ui, sans-serif';
+      c.fillStyle = found ? '#b08a4e' : '#8d8a84'; c.fill();
+      c.lineWidth = 2; c.strokeStyle = found ? '#2a1f12' : '#efe9dc'; c.stroke();
+      c.font = '600 12px "Barlow Condensed", sans-serif';
       c.fillStyle = '#fff';
       c.fillText(found ? '' : '?', px, py + 4);
       if (found) {
-        c.font = '700 12px ui-rounded, system-ui, sans-serif';
-        c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,0.9)';
-        c.strokeText(l.title, px, py - 14); c.fillStyle = '#13294b'; c.fillText(l.title, px, py - 14);
+        c.font = '600 14px "EB Garamond", serif';
+        c.lineWidth = 3; c.strokeStyle = 'rgba(241,235,221,0.92)';
+        c.strokeText(l.title, px, py - 14); c.fillStyle = '#1b1610'; c.fillText(l.title, px, py - 14);
       }
     }
     this.drawArrow(c, sx(p.x), sz(p.z), this.game.mode.yaw, 11);
@@ -163,7 +163,7 @@ export class Minimap {
   private drawArrow(c: CanvasRenderingContext2D, x: number, y: number, yaw: number, s: number) {
     c.save(); c.translate(x, y); c.rotate(-yaw);
     c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.7, s * 0.75); c.lineTo(0, s * 0.35); c.lineTo(-s * 0.7, s * 0.75); c.closePath();
-    c.fillStyle = '#ffffff'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#13294b'; c.stroke();
+    c.fillStyle = '#f1ebdd'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#1b1610'; c.stroke();
     c.restore();
   }
 
@@ -222,15 +222,15 @@ export class Minimap {
       const x = (l.x - p.x) * k, y = (l.z - p.z) * k, d = Math.hypot(x, y), R = S / 2 - 8;
       const f = d > R ? R / d : 1, found = g.save.hasFound(l.id);
       c.beginPath(); c.arc(x * f, y * f, 5, 0, Math.PI * 2);
-      c.fillStyle = found ? '#7bafd4' : '#8a8a8a'; c.fill();
-      c.lineWidth = 1.8; c.strokeStyle = found ? '#13294b' : '#fff'; c.stroke();
+      c.fillStyle = found ? '#b08a4e' : '#8d8a84'; c.fill();
+      c.lineWidth = 1.6; c.strokeStyle = found ? '#2a1f12' : '#efe9dc'; c.stroke();
     }
     c.restore();
     // player: points the way the character faces, relative to the view
     this.drawArrow(c, S / 2, S / 2, g.mode.yaw - camYaw, 8);
     // north marker on the rim
     const nx = S / 2 + Math.sin(camYaw) * (S / 2 - 9), ny = S / 2 - Math.cos(camYaw) * (S / 2 - 9);
-    c.font = '900 11px ui-rounded, system-ui, sans-serif'; c.textAlign = 'center';
-    c.fillStyle = '#13294b'; c.fillText('N', nx, ny + 4);
+    c.font = '600 12px "Barlow Condensed", sans-serif'; c.textAlign = 'center';
+    c.fillStyle = '#1b1610'; c.fillText('N', nx, ny + 4);
   }
 }

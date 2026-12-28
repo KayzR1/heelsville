@@ -10,13 +10,13 @@ export const CAROLINA_BLUE = '#7BAFD4';
 export const BRANDING = true;
 
 export const PALETTE = {
-  groundBase: '#86a85a',
+  groundBase: '#7f9c5c',
   area: {
-    grass: '#7db04c',
-    park: '#78aa4a',
-    pitch: '#6aaa44',
+    grass: '#76a04e',
+    park: '#719c4b',
+    pitch: '#679c46',
     track: '#b0573e',
-    wood: '#5b8a3e',
+    wood: '#577f40',
     water: '#5f9fc4',
     parking: '#8e8d88',
     plaza: '#b4664c',
@@ -43,7 +43,7 @@ export const PALETTE = {
   fog: '#e8d2b4',
   sun: '#ffd49a',
   /** golden hour: low sun in the west-southwest (direction the light comes FROM) */
-  sunDir: [-0.78, 0.26, 0.42] as [number, number, number],
+  sunDir: [-0.74, 0.37, 0.42] as [number, number, number],
   treeLeaf: ['#4f7a34', '#5a8a3a', '#6a9440', '#466f30', '#73993f', '#5f8a2f'],
   treePine: ['#36582e', '#3e6334', '#2f4f2a'],
   trunk: '#7a5d42',

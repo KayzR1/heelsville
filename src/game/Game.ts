@@ -6,6 +6,8 @@ import { CameraRig } from '../player/CameraRig';
 import { WalkMode } from '../modes/WalkMode';
 import { RamMode } from '../modes/RamMode';
 import { Poof } from '../fx/Poof';
+import { Dust } from '../fx/Dust';
+import { Bursts, BURST } from '../fx/Bursts';
 import type { Mode } from '../modes/Mode';
 import { Input } from './input';
 import { EventBus } from './events';
@@ -13,6 +15,10 @@ import { Save } from './save';
 import { AudioEngine } from '../audio/AudioEngine';
 import { whoosh, windLoop } from '../audio/sfx';
 import { Hud } from '../ui/Hud';
+import { shared } from '../render/globals';
+import { installHeightFog } from '../render/fog';
+import { Pipeline } from '../render/Pipeline';
+import { createSky } from '../world/materials';
 
 export interface GameOptions {
   isTouch: boolean;
@@ -33,6 +39,8 @@ export class Game {
   readonly walk: WalkMode;
   readonly ram: RamMode;
   readonly poof = new Poof();
+  readonly bursts = new Bursts();
+  private readonly dust: Dust;
   mode: Mode;
   /** quests can ground the ram (no flying to the finish line) */
   ramAllowed = true;
@@ -40,6 +48,7 @@ export class Game {
   readonly save = new Save();
   readonly audio = new AudioEngine();
   readonly hud: Hud;
+  readonly pipeline: Pipeline;
   /** per-frame systems (quests, minimap, effects) */
   readonly systems: { update(dt: number, time: number): void }[] = [];
   /** while true the player can't move (cutscenes); modes see a neutral input */
@@ -61,21 +70,35 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, loaded: LoadedCampus, readonly opts: GameOptions) {
     const touch = opts.isTouch;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance' });
+    shared.tier = touch ? 'low' : 'high';
+    // haze that pools in the valleys; must be patched in before any material compiles
+    installHeightFog({ baseHeight: 45, falloff: 1 / 70, farFade: touch ? 1700 : 2400 });
+    // the high tier antialiases in its HDR target instead of the canvas
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: touch, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2));
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.shadowMap.enabled = !touch;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    // filmic response: richer golden-hour highlights, no clipped whites
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    // filmic response: rich golden-hour highlights, no clipped whites
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.info.autoReset = false; // several passes per frame: count them all
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 6000);
+    // image-based ambient light: the sky itself, prefiltered for every roughness
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(createSky(100, true));
+    this.scene.environment = pmrem.fromScene(envScene, 0, 0.1, 400).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
 
     this.world = new World(loaded, this.scene, {
       groundTexSize: touch ? 2048 : 4096,
       groundAtlasSize: touch ? 2048 : 4096,
       terrainStep: 2,
-      shadows: !touch,
+      shadows: true,
+      shadowMapSize: touch ? 1024 : 2048,
+      shadowExtent: touch ? 70 : 140,
       anisotropy: this.renderer.capabilities.getMaxAnisotropy(),
       maxTrees: touch ? 2500 : 14000,
       lowPolyTrees: touch,
@@ -89,7 +112,15 @@ export class Game {
     this.walk = new WalkMode(this.collision, this.rig, !touch);
     this.scene.add(this.walk.character.root);
     this.ram = new RamMode(this.collision, this.rig, !touch);
-    this.scene.add(this.ram.ram.root, this.poof.mesh);
+    this.scene.add(this.ram.ram.root, this.poof.mesh, this.bursts.object);
+    this.dust = new Dust(touch ? 220 : 700);
+    this.scene.add(this.dust.points);
+    // feet hitting the ground: a puff of path dust and a knock of the camera
+    this.walk.onLand = (v) => {
+      const p = this.walk.position;
+      this.bursts.emit(new THREE.Vector3(p.x, p.y + 0.05, p.z), Math.round(6 + v * 1.5), BURST.dust);
+      this.rig.shake(Math.min(0.5, (v - 3) * 0.05));
+    };
 
     // start on McCorkle Place, just north of the Old Well, looking toward it
     const well = this.world.landmarks.get('oldWell')?.plan.anchor ?? { x: 0, z: 0 };
@@ -99,6 +130,8 @@ export class Game {
     this.walk.enter({ position: start, yaw: Math.PI });
     this.rig.snapTo(this.walk.focus, Math.PI);
     this.rig.pitch = 0.22;
+
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch, samples: 4 });
 
     if (opts.debug) {
       this.debugHud = document.createElement('div');
@@ -112,6 +145,7 @@ export class Game {
     this.renderer.setSize(innerWidth, innerHeight);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+    this.pipeline.setSize(innerWidth, innerHeight);
   }
 
   start() {
@@ -190,7 +224,12 @@ export class Game {
       if (steps === 1) this.input.endFramePresses();
     }
     if (steps === 6) this.acc = 0;
-    if (this.mode === this.ram && this.ram.landed) this.switchTo(this.walk);
+    if (this.mode === this.ram && this.ram.landed) {
+      const p = this.ram.position;
+      this.bursts.emit(new THREE.Vector3(p.x, p.y + 0.1, p.z), 28, BURST.dust);
+      this.rig.shake(0.35);
+      this.switchTo(this.walk);
+    }
     // field of view: widen with speed in flight
     const fov = this.mode === this.ram ? this.ram.fov : 60;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
@@ -198,8 +237,17 @@ export class Game {
       this.camera.updateProjectionMatrix();
     }
     this.poof.update(dt);
+    this.bursts.update(dt);
     if (this.camOverride) this.camOverride(dt, this.camera);
     else this.rig.update(dt, this.locked ? this.neutral : this.input, this.mode.focus);
+    // handheld feel: stride bob on foot, buffeting at full boost, shake from impacts
+    const m = this.rig.motion;
+    m.flying = this.mode === this.ram;
+    m.speed = this.mode === this.walk ? this.walk.speed : this.ram.speed;
+    m.grounded = this.mode === this.walk ? this.walk.onGround : false;
+    if (m.flying && this.ram.speed > 32) this.rig.shake(dt * (this.ram.speed - 32) * 0.012);
+    this.rig.applyFeel(dt, !this.camOverride && !this.locked);
+    this.dust.update(this.camera);
     for (const sys of this.systems) sys.update(dt, this.time);
     this.wind?.(this.mode === this.ram ? Math.min(1, this.ram.speed / 40) : 0);
     const camDist = this.camera.position.distanceTo(this.mode.focus);
@@ -207,7 +255,9 @@ export class Game {
     this.world.update(dt, this.time);
     this.world.followSun(this.mode.position);
     this.world.ground.update(this.renderer, this.mode.position, 1);
-    this.renderer.render(this.scene, this.camera);
+    shared.uTime.value = this.time;
+    this.renderer.info.reset();
+    this.pipeline.render(this.time);
     this.input.endFrame();
     if (this.debugHud) this.updateHud();
   }

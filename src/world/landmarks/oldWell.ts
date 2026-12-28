@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface } from '../../render/surface';
 import { GeoBuilder, box, centroidOf, circlePoly, columnRing, cyl, lathe, toMesh, type Collider, type LandmarkDef } from './parts';
 import { ringArea } from '../buildings';
 
@@ -27,6 +28,8 @@ export const oldWell: LandmarkDef = {
       anchor: { x: cx, z: cz },
       radius: 18,
       replaces: [named.osm],
+      // the survey maps the rotunda as a canopy on posts: keep it out of the streetscape (stray posts and a slab)
+      replaceInside: circlePoly(cx, cz, R + 1.5),
       flatten: [{ poly: circlePoly(cx, cz, R + 1.6), height: ground, feather: 6 }],
       clearTrees: [{ x: cx, z: cz, r: R + 3 }],
       build(ctx) {
@@ -52,7 +55,7 @@ export const oldWell: LandmarkDef = {
         const group = new THREE.Group();
         group.add(mesh);
         // water: separate so it can shimmer
-        const waterMat = new THREE.MeshLambertMaterial({ color: '#7fc4e6', emissive: '#2a6c8f', emissiveIntensity: 0.25 });
+        const waterMat = surface('water', { color: '#2f5f72', emissive: '#1d4a5c', emissiveIntensity: 0.25 });
         const water = new THREE.Mesh(new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2), waterMat);
         water.position.y = y0 + 0.93;
         group.add(water);
@@ -72,7 +75,7 @@ export const oldWell: LandmarkDef = {
           object: group,
           colliders,
           interact: new THREE.Vector3(cx + Math.cos(dir) * 1.3, ground + y0, cz + Math.sin(dir) * 1.3),
-          update(_dt, t) { waterMat.emissiveIntensity = 0.22 + 0.1 * Math.sin(t * 3.1) * Math.sin(t * 1.7); },
+          update(_dt, t) { waterMat.emissiveIntensity = 0.2 + 0.08 * Math.sin(t * 3.1) * Math.sin(t * 1.7); },
         };
       },
     };

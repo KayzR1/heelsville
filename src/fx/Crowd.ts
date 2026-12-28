@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface } from '../render/surface';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from '../world/terrain';
 import { CAROLINA_BLUE } from '../game/config';
@@ -57,8 +58,8 @@ export class Crowd {
       part(0.16, 0.82, 0.18, -0.1, 0.41, '#3a4660'), part(0.16, 0.82, 0.18, 0.1, 0.41, '#3a4660'),
       part(0.42, 0.56, 0.24, 0, 1.1, '#ffffff'), part(0.11, 0.55, 0.12, -0.27, 1.12, '#ffffff'), part(0.11, 0.55, 0.12, 0.27, 1.12, '#ffffff'),
     ])!;
-    this.bodies = new THREE.InstancedMesh(body, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), count);
-    this.heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 0.26, 0.24).translate(0, 1.55, 0), new THREE.MeshLambertMaterial({ flatShading: true }), count);
+    this.bodies = new THREE.InstancedMesh(body, surface('fabric', { vertexColors: true, flatShading: true }), count);
+    this.heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 0.26, 0.24).translate(0, 1.55, 0), surface('skin', { flatShading: true }), count);
     const shirts = [CAROLINA_BLUE, CAROLINA_BLUE, CAROLINA_BLUE, '#f4f1ea', '#13294b', '#a9cbe5', '#5b8fbf'].map((c) => new THREE.Color(c));
     const skins = ['#f1c9a5', '#d9a27c', '#b47e57', '#8d5a3b', '#5e3b26', '#e8b48f'].map((c) => new THREE.Color(c));
     for (let i = 0; i < count; i++) {

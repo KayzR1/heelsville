@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface, glow } from '../../render/surface';
 import { Frame, GeoBuilder, box, cyl, lathe, mat, toMesh, type LandmarkDef } from './parts';
 import { signAtlas, streetSignTexture, plaqueTexture } from '../textures';
 import { CAROLINA_BLUE, PALETTE } from '../../game/config';
@@ -90,7 +91,7 @@ export const daviePoplar: LandmarkDef = {
         // plaque on a short post
         box(gb, 6, -0.3, 0, 0.18, 1.35, 0.18, '#3b3b38');
         const tree = toMesh(gb, ctx, 'landmark:daviePoplar');
-        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshLambertMaterial({ map: plaqueTexture('Davie Poplar', 'Named for William R. Davie') }));
+        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), surface('metal', { map: plaqueTexture('Davie Poplar', 'Named for William R. Davie'), metalness: 0.55, roughness: 0.5 }));
         plaque.position.set(6, 1.1, -0.1);
         plaque.rotation.set(-0.5, Math.PI, 0, 'YXZ');
         const obj = new THREE.Group().add(tree, plaque);
@@ -251,7 +252,7 @@ export const franklinStreet: LandmarkDef = {
           g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
           g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
           g.setIndex(idx);
-          const signs = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: atlas.texture }));
+          const signs = new THREE.Mesh(g, surface('paint', { map: atlas.texture }));
           signs.name = 'franklin-signs';
           group.add(signs, toMesh(aw, ctx, 'franklin-awnings'));
         }
@@ -277,8 +278,8 @@ export const franklinStreet: LandmarkDef = {
           lathe(lampGb, 0, 4.85, 0, [[0.28, 0], [0.36, 0.12], [0.05, 0.42]], 6, '#22302a');
           const lampGeo = lampGb.geometry();
           lampGeo.deleteAttribute('wallUv');
-          const poles = new THREE.InstancedMesh(lampGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), lampSpots.length);
-          const globes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.24, 0.65, 6).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#ffe3a8' }), lampSpots.length);
+          const poles = new THREE.InstancedMesh(lampGeo, surface('paint', { vertexColors: true }), lampSpots.length);
+          const globes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.24, 0.65, 6).translate(0, 4.5, 0), glow('#ffe3a8', 4.5), lampSpots.length);
           const m = new THREE.Matrix4();
           lampSpots.forEach(([x, z], i) => {
             m.makeTranslation(x, terrain.heightAt(x, z) - 0.1, z);
@@ -308,7 +309,7 @@ export const franklinStreet: LandmarkDef = {
         group.add(postMesh);
         const blade = (text: string, angle: number, y: number) => {
           const tex = streetSignTexture(text);
-          const mtl = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+          const mtl = surface('paint', { map: tex, side: THREE.DoubleSide });
           const b = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.34), mtl);
           b.position.set(sx, sy + y, sz);
           b.rotation.y = angle;

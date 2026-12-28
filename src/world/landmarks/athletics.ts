@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface } from '../../render/surface';
 import { Frame, GeoBuilder, WallStyle, block, box, toMesh, type Collider, type LandmarkDef } from './parts';
 import { footballFieldTexture } from '../textures';
 import { CAROLINA_BLUE, PALETTE } from '../../game/config';
@@ -258,7 +259,7 @@ export const kenanStadium: LandmarkDef = {
         const bowl = toMesh(gb, ctx, 'landmark:kenanStadium');
         const field = new THREE.Mesh(
           new THREE.PlaneGeometry(130 * YD, 63.3 * YD).rotateX(-Math.PI / 2),
-          new THREE.MeshLambertMaterial({ map: footballFieldTexture(8) }),
+          surface('ground', { map: footballFieldTexture(8), roughness: 0.95 }),
         );
         field.position.y = 0.1;
         field.receiveShadow = ctx.shadows;

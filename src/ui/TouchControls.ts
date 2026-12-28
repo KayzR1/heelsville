@@ -39,11 +39,11 @@ export class TouchControls {
       return b;
     };
     this.btn = {
-      jump: mk('jump', '<b>▲</b><span>Jump</span>'),
-      dive: mk('dive hidden', '<b>▼</b><span>Dive</span>'),
-      boost: mk('boost hidden', '<b>»</b><span>Boost</span>'),
-      ram: mk('ram', '<b>🐏</b><span>Ram</span>'),
-      act: mk('act', '<b>✋</b><span>Use</span>'),
+      jump: mk('jump', `${ICON.up}<span>Jump</span>`),
+      dive: mk('dive hidden', `${ICON.down}<span>Dive</span>`),
+      boost: mk('boost hidden', `${ICON.boost}<span>Boost</span>`),
+      ram: mk('ram', `${ICON.horn}<span>Ram</span>`),
+      act: mk('act', `${ICON.hand}<span>Use</span>`),
     };
     ui.appendChild(this.layer);
 
@@ -157,3 +157,14 @@ export class TouchControls {
     this.layer.classList.toggle('busy', g.locked);
   }
 }
+
+/** line icons (stroke only, inherit the button's color) */
+const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = {
+  up: svg('M5 15l7-7 7 7'),
+  down: svg('M5 9l7 7 7-7'),
+  boost: svg('M5 6l6 6-6 6M12 6l6 6-6 6'),
+  // a curled ram's horn
+  horn: svg('M6 19c-2-3-2-8 1-11 3-3 8-3 10 0 2 3 0 7-3 7-2 0-4-2-3-4 1-2 3-1 3 0'),
+  hand: svg('M8 13V6a1.5 1.5 0 013 0v5m0-6a1.5 1.5 0 013 0v6m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7-2.5 0-4-1.5-5.5-4L5 14a1.5 1.5 0 012.5-1.5L8 13'),
+};

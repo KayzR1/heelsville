@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { PALETTE } from '../game/config';
+import { weather } from '../render/surface';
 
 /**
- * Building material: vertex-colored Lambert with procedural facades from the
+ * Building material: vertex-colored PBR (weathered brick) with procedural facades from the
  * `wallUv` attribute: x = meters along the wall, y = meters above the wall
  * bottom, z = wall height (or -1 for trim/roofs), w = WallStyle.
  * Patterns fade out with distance (fwidth) so far walls don't shimmer.
  */
-export function createBuildingMaterial(): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function createBuildingMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 wallUv;\nvarying vec4 vWallUv;')
@@ -65,20 +66,28 @@ export function createBuildingMaterial(): THREE.MeshLambertMaterial {
           }
           win *= detail; frame *= detail; dark *= detail;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.9, 0.85), clamp(frame, 0.0, 1.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, clamp(win, 0.0, 1.0));
+          // glass is dark and smooth (it reflects the sky through the environment map); a few rooms have the lights on
+          float lit = step(0.86, seed) * clamp(win, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, glass * mix(0.55, 0.25, lit), clamp(win, 0.0, 1.0));
+          totalEmissiveRadiance += vec3(1.0, 0.68, 0.36) * lit * 0.9;
+          surfRough = mix(-1.0, 0.07, clamp(win, 0.0, 1.0));
+          surfRough = frame > 0.5 ? 0.5 : surfRough; // painted sashes
           diffuseColor.rgb *= 1.0 - 0.75 * clamp(dark, 0.0, 1.0);
           // brick coursing / siding lines
           float course = style == 2 ? step(0.5, fract(uv.y * 5.0)) : step(0.5, fract(uv.y * 6.0));
           diffuseColor.rgb *= 1.0 - 0.035 * course * detail;
+          surfH -= course * 0.5 * detail * (1.0 - clamp(win + frame, 0.0, 1.0));
           // gentle darkening toward the ground (bounce-light AO)
           diffuseColor.rgb *= 0.82 + 0.18 * smoothstep(0.0, 2.5, uv.y);
         }`,
       );
   };
-  return m;
+  m.customProgramCacheKey = () => 'building-v3';
+  return weather(m, 'brick', { grit: 0.1 });
 }
 
-export function createSky(radius: number): THREE.Mesh {
+/** sky dome; `env` makes the variant baked into the environment map (darker ground, softer sun) */
+export function createSky(radius: number, env = false): THREE.Mesh {
   const geo = new THREE.SphereGeometry(radius, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -88,7 +97,8 @@ export function createSky(radius: number): THREE.Mesh {
       top: { value: new THREE.Color(PALETTE.skyTop) },
       mid: { value: new THREE.Color(PALETTE.skyMid) },
       horizon: { value: new THREE.Color(PALETTE.skyHorizon) },
-      ground: { value: new THREE.Color(PALETTE.fog) },
+      ground: { value: new THREE.Color(env ? '#5b5a3e' : PALETTE.fog) },
+      sunBoost: { value: env ? 0.6 : 14.0 },
       sun: { value: new THREE.Color(PALETTE.sun) },
       sunDir: { value: new THREE.Vector3(...PALETTE.sunDir).normalize() },
     },
@@ -100,7 +110,7 @@ export function createSky(radius: number): THREE.Mesh {
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sun; uniform vec3 sunDir;
+      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sun; uniform vec3 sunDir; uniform float sunBoost;
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
@@ -110,10 +120,11 @@ export function createSky(radius: number): THREE.Mesh {
         vec3 hz = mix(horizon, vec3(1.0, 0.72, 0.45), pow(s, 3.0) * 0.6);
         vec3 c = h > 0.0
           ? mix(mix(hz, mid, smoothstep(0.0, 0.18, h)), top, smoothstep(0.15, 0.75, h))
-          : mix(hz, ground, smoothstep(0.0, -0.08, h));
+          : mix(hz, ground, smoothstep(0.0, ${env ? '-0.25' : '-0.08'}, h));
         // sun disc + halo
-        c += sun * (smoothstep(0.9995, 0.9998, s) * 2.0 + pow(s, 90.0) * 0.35 + pow(s, 8.0) * 0.15);
+        c += sun * (smoothstep(0.9995, 0.9998, s) * sunBoost + pow(s, 90.0) * 0.5 + pow(s, 8.0) * 0.15);
         gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });

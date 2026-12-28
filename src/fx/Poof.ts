@@ -5,7 +5,7 @@ const COUNT = 26;
 /** A burst of wool puffs: plays when you turn into the ram and back. One draw call. */
 export class Poof {
   readonly mesh: THREE.InstancedMesh;
-  private readonly mat: THREE.MeshLambertMaterial;
+  private readonly mat: THREE.MeshStandardMaterial;
   private readonly dirs: THREE.Vector3[] = [];
   private readonly center = new THREE.Vector3();
   private age = Infinity;
@@ -15,7 +15,7 @@ export class Poof {
   private readonly s = new THREE.Vector3();
 
   constructor() {
-    this.mat = new THREE.MeshLambertMaterial({ color: '#fbf8f1', flatShading: true, transparent: true, depthWrite: false });
+    this.mat = new THREE.MeshStandardMaterial({ color: '#f3efe6', flatShading: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0 });
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), this.mat, COUNT);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;

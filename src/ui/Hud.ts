@@ -35,7 +35,7 @@ export class Hud {
     this.toastBox = el('div', 'toasts', this.root);
     this.card = el('div', 'namecard hidden', this.root);
     this.panel = el('div', 'quests', this.root);
-    const head = el('button', 'quests-head', this.panel, `<span>Quests</span><kbd>${isTouch ? '' : 'Q'}</kbd>`);
+    const head = el('button', 'quests-head', this.panel, `<span>Field notes</span>${isTouch ? '' : '<kbd>Q</kbd>'}`);
     head.addEventListener('click', () => this.togglePanel());
     this.panelList = el('ul', 'quests-list', this.panel);
     this.counter = el('div', 'counter', this.root);
@@ -63,7 +63,7 @@ export class Hud {
   }
 
   nameCard(title: string, fact: string, foot: string) {
-    this.card.innerHTML = `<small>Discovered</small><h2>${esc(title)}</h2><p>${esc(fact)}</p><footer>${esc(foot)}</footer>`;
+    this.card.innerHTML = `<div class="plaque"><small>Discovered</small><h2>${esc(title)}</h2><p>${esc(fact)}</p><footer>${esc(foot)}</footer></div>`;
     this.card.classList.remove('hidden', 'out');
     clearTimeout(this.cardTimer);
     this.cardTimer = window.setTimeout(() => {
@@ -74,16 +74,16 @@ export class Hud {
 
   setQuests(rows: QuestRow[]) {
     this.panelList.innerHTML = rows.map((r) =>
-      `<li class="${r.done ? 'done' : ''}"><b>${r.done ? '✓' : ''}</b><div><span>${esc(r.title)}</span><small>${esc(r.detail)}</small></div></li>`).join('');
+      `<li class="${r.done ? 'done' : ''}"><b></b><div><span>${esc(r.title)}</span><small>${esc(r.detail)}</small></div></li>`).join('');
   }
   togglePanel(open?: boolean) { this.panel.classList.toggle('collapsed', open === undefined ? undefined : !open); }
 
-  setCounter(found: number, total: number) { this.counter.innerHTML = `<b>${found}</b>/${total} landmarks`; }
+  setCounter(found: number, total: number) { this.counter.innerHTML = `Landmarks <b>${found}</b><i>/</i>${total}`; }
 
   setTimer(sec: number | null) {
     if (sec === null) { this.timer.classList.add('hidden'); return; }
     this.timer.classList.remove('hidden');
-    this.timer.textContent = fmtTime(sec);
+    this.timer.innerHTML = `<small>Elapsed</small>${fmtTime(sec)}`;
   }
 
   /** angle: radians, 0 = straight ahead on screen */

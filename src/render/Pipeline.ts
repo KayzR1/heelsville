@@ -18,9 +18,9 @@ export interface PipelineOptions {
  * Frame renderer.
  *
  * High tier: scene -> HDR target (float depth texture, no MSAA: see samples)
- *   -> SSAO from depth alone (half resolution, no second geometry pass)
+ *   -> (only with ?ssao) SSAO from depth, half resolution; contact shading otherwise comes from geometry
  *   -> bloom from pixels far brighter than any lit surface (lamps, sun, fire)
- *   -> composite: FXAA, AO (depth-aware blur), ACES filmic, vignette, film grain.
+ *   -> composite: FXAA, ACES filmic, vignette, film grain.
  * Low tier: a direct render with ACES; the vignette comes from CSS.
  */
 export class Pipeline {
@@ -106,8 +106,10 @@ export class Pipeline {
     const u = this.aoMat!.uniforms;
     u.uProj.value.copy(cam.projectionMatrix);
     u.uInvProj.value.copy(cam.projectionMatrixInverse);
-    r.setRenderTarget(this.aoRT!);
-    this.aoQuad!.render(r);
+    if (SSAO) {
+      r.setRenderTarget(this.aoRT!);
+      this.aoQuad!.render(r);
+    }
 
     // additive bloom straight into the HDR image
     const auto = r.autoClear;
@@ -134,6 +136,14 @@ const FS_VERT = /* glsl */ `
  * Scalable ambient obscurance (McGuire et al.) from the depth buffer alone:
  * view-space positions are rebuilt from depth, normals from neighboring depths.
  */
+/**
+ * Screen-space AO is off unless ?ssao: on Apple GPUs it drew horizontal
+ * streaks across the ground that no fix to depth reading removed. Contact
+ * shading now comes from geometry instead (render/surface.ts: walls and props
+ * darken near the ground height field; the ground painter shades under trees;
+ * fx/ContactShadow under the player).
+ */
+const SSAO = /[?&]ssao\b/.test(location.search) && !dbg.noao;
 const DQ = Number(new URLSearchParams(location.search).get('depthq') || 0);
 /** depth read; ?depthq=N simulates an N-bit depth buffer (to reproduce coarse-depth GPUs) */
 const READ_DEPTH = /* glsl */ `
@@ -248,9 +258,11 @@ const OUT_FRAG = /* glsl */ `
     // blur the half-res AO over exactly one 4x4 tile of AO texels (texel
     // centers, equal weights) so the rotation pattern cancels completely;
     // only real depth breaks (silhouettes) are left out
+    float ao = 1.0;
+    ${SSAO ? /* glsl */ `{
     float z0 = linDepth(vUv);
     vec2 base = floor(vUv / uTexel - 1.5) + 0.5;
-    float ao = 0.0, wsum = 0.0;
+    ao = 0.0; float wsum = 0.0;
     for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
       vec2 uv = (base + vec2(x, y)) * uTexel;
       float z = linDepth(uv);
@@ -259,7 +271,8 @@ const OUT_FRAG = /* glsl */ `
       wsum += w;
     }
     ao = ao / wsum;
-    c *= mix(1.0, ao, ${dbg.noao ? '0.0' : '0.85'});
+    }` : ''}
+    c *= mix(1.0, ao, ${SSAO ? '0.85' : '0.0'});
     if (uDebug > 0.5) { gl_FragColor = vec4(vec3(ao), 1.0); return; }
 
     gl_FragColor = vec4(c, 1.0);

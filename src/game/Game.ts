@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ContactShadow } from '../fx/ContactShadow';
 import type { LoadedCampus } from '../world/loadCampus';
 import { World } from '../world/World';
 import { CollisionWorld } from '../player/collision';
@@ -50,6 +51,7 @@ export class Game {
   readonly audio = new AudioEngine();
   readonly hud: Hud;
   readonly pipeline: Pipeline;
+  private readonly contact = new ContactShadow();
   /** per-frame systems (quests, minimap, effects) */
   readonly systems: { update(dt: number, time: number): void }[] = [];
   /** while true the player can't move (cutscenes); modes see a neutral input */
@@ -114,6 +116,7 @@ export class Game {
     this.scene.add(this.walk.character.root);
     this.ram = new RamMode(this.collision, this.rig, !touch);
     this.scene.add(this.ram.ram.root, this.poof.mesh, this.bursts.object);
+    this.scene.add(this.contact.mesh);
     this.dust = new Dust(touch ? 220 : 700);
     this.scene.add(this.dust.points);
     // feet hitting the ground: a puff of path dust and a knock of the camera
@@ -249,6 +252,11 @@ export class Game {
     if (m.flying && this.ram.speed > 32) this.rig.shake(dt * (this.ram.speed - 32) * 0.012);
     this.rig.applyFeel(dt, !this.camOverride && !this.locked);
     this.dust.update(this.camera);
+    {
+      const p = this.mode.position, flying = this.mode === this.ram;
+      const g = this.collision.groundAt(p.x, p.z, p.y + 0.5);
+      this.contact.update(p.x, p.z, g, p.y - g - (flying ? 0.9 : 0), flying ? 3.2 : 1.7);
+    }
     for (const sys of this.systems) sys.update(dt, this.time);
     this.wind?.(this.mode === this.ram ? Math.min(1, this.ram.speed / 40) : 0);
     const camDist = this.camera.position.distanceTo(this.mode.focus);

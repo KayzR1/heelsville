@@ -32,6 +32,19 @@ export class Terrain {
     this.depth = (this.nz - 1) * this.res;
   }
 
+  /** the height grid as a half-float texture (heights minus `min`, to keep half precision) */
+  heightTexture(): { tex: THREE.DataTexture; min: number } {
+    let min = Infinity;
+    for (const v of this.h) min = Math.min(min, v);
+    const data = new Uint16Array(this.h.length);
+    for (let i = 0; i < data.length; i++) data[i] = THREE.DataUtils.toHalfFloat(this.h[i] - min);
+    const tex = new THREE.DataTexture(data, this.nx, this.nz, THREE.RedFormat, THREE.HalfFloatType);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return { tex, min };
+  }
+
   /** Bilinear ground height at world x/z (clamped to the map edge). */
   heightAt(x: number, z: number): number {
     let fx = (x - this.x0) / this.res, fz = (z - this.z0) / this.res;

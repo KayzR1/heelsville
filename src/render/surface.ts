@@ -69,6 +69,9 @@ export function weather<T extends THREE.MeshStandardMaterial>(m: T, kind: Surfac
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
     shader.uniforms.uSurf = uSurf;
+    shader.uniforms.uGroundH = shared.uGroundH;
+    shader.uniforms.uGroundBox = shared.uGroundBox;
+    shader.uniforms.uGroundInfo = shared.uGroundInfo;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSurfW;')
       .replace('#include <project_vertex>', /* glsl */ `
@@ -84,6 +87,9 @@ export function weather<T extends THREE.MeshStandardMaterial>(m: T, kind: Surfac
       .replace('#include <common>', /* glsl */ `#include <common>
         varying vec3 vSurfW;
         uniform vec4 uSurf;
+        uniform sampler2D uGroundH;
+        uniform vec4 uGroundBox;
+        uniform vec4 uGroundInfo;
         float surfH = 0.0;
         float surfRough = -1.0;
         float sf_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -115,9 +121,23 @@ export function weather<T extends THREE.MeshStandardMaterial>(m: T, kind: Surfac
           float det = dot(sfDx, r1);
           vec3 grad = sign(det) * (hx * r1 + hy * r2);
           if (abs(det) > 1e-12) normal = normalize(abs(det) * normal - sfK * grad);
-        }`);
+        }`)
+      .replace('#include <aomap_fragment>', /* glsl */ `#include <aomap_fragment>
+        ${dbg.noao ? '' : /* glsl */ `{
+          // contact shading from the ground height field (stands in for screen-space AO):
+          // walls, trunks, posts and legs darken over the last meter or so above the ground
+          vec2 gUv = clamp((vSurfW.xz - uGroundBox.xy) * uGroundBox.zw, 0.0, 1.0);
+          gUv = (gUv * (uGroundInfo.xy - 1.0) + 0.5) / uGroundInfo.xy;
+          float gAbove = vSurfW.y - (texture2D(uGroundH, gUv).r + uGroundInfo.z);
+          vec3 gN = inverseTransformDirection(normal, viewMatrix);
+          float gSide = 1.0 - smoothstep(0.5, 0.85, gN.y); // not the ground itself, roofs or seats
+          float gOcc = mix(1.0, mix(0.42, 1.0, smoothstep(0.0, 1.3, gAbove)), gSide);
+          reflectedLight.indirectDiffuse *= gOcc;
+          reflectedLight.indirectSpecular *= gOcc;
+          reflectedLight.directDiffuse *= mix(1.0, gOcc, 0.45);
+        }`}`);
   };
-  m.customProgramCacheKey = () => `${prevKey}|surf${hi ? 'H' : 'L'}`;
+  m.customProgramCacheKey = () => `${prevKey}|surf${hi ? 'H' : 'L'}g`;
   return m;
 }
 

@@ -25,6 +25,8 @@ interface Op {
   /** stroke material (when the stroke itself is a surface: roads, paths) */
   strokeMat?: number;
   shadow?: boolean;
+  /** soft radial shade under a tree: center x, z, crown radius, trunk radius */
+  shade?: [number, number, number, number];
 }
 
 const rgbMat = (k: number) => {
@@ -50,11 +52,13 @@ const SURF: Record<number, [string, number]> = {
   [US.PERVIOUS]: ['#a49c8f', MAT.BRICK], // permeable concrete pavers: laid like brick
 };
 
+const EMPTY = new Path2D();
+
 export class GroundPainter {
   private readonly ops: Op[] = [];
   private readonly index: BoxIndex<Op>;
 
-  constructor(campus: Campus, private readonly unc: UncData | null) {
+  constructor(campus: Campus, private readonly unc: UncData | null, trees: readonly { x: number; z: number; w: number; s: number }[] = []) {
     const ops = this.ops;
     const pathOf = (p: ArrayLike<number>, close: boolean, to = new Path2D()) => {
       to.moveTo(p[0], p[1]);
@@ -223,6 +227,12 @@ export class GroundPainter {
       polyOp([b.p], { fill: 'rgba(60,45,30,0.5)', shadow: true });
     }
 
+    // --- shade under trees: dark at the trunk, a faint pool under the crown ---
+    for (const t of trees) {
+      const r = Math.max(1.6, t.w * 0.5);
+      ops.push({ box: [t.x - r, t.z - r, t.x + r, t.z + r], path: EMPTY, shade: [t.x, t.z, r, 0.28 * t.s + 0.05] });
+    }
+
     this.index = new BoxIndex(ops, 64);
   }
 
@@ -257,6 +267,19 @@ export class GroundPainter {
           ctx.lineCap = op.cap ?? 'round';
           ctx.stroke(op.path);
         }
+        continue;
+      }
+      if (op.shade) {
+        const [cx, cz, r, tr] = op.shade;
+        const g = ctx.createRadialGradient(cx, cz, 0, cx, cz, r);
+        const k = Math.min(0.8, (tr * 4) / r);
+        g.addColorStop(0, 'rgba(28,20,10,0.6)');
+        g.addColorStop(k * 0.5, 'rgba(28,20,10,0.42)');
+        g.addColorStop(k, 'rgba(28,20,10,0.2)');
+        g.addColorStop(Math.min(0.95, k + 0.3), 'rgba(28,20,10,0.12)');
+        g.addColorStop(1, 'rgba(28,20,10,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - r, cz - r, r * 2, r * 2);
         continue;
       }
       if (op.shadow) {

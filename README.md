@@ -29,4 +29,6 @@ npm run fetch-unc  # regenerate public/data/unc.bin + unc.json from UNC GIS (run
 python3 scripts/fetch-overture-heights.py   # optional: refresh building heights (pip install duckdb)
 ```
 
+**Deploying.** `.github/workflows/deploy.yml` builds the game and publishes `dist/` to GitHub Pages on every push to `main`. One-time setup: in the repo, go to Settings → Pages → Build and deployment and set **Source: GitHub Actions**. Don't use "Deploy from a branch": that serves the unbuilt source, and the page stays blank. The site is then at `https://<user>.github.io/heelsville/`.
+
 Map data © OpenStreetMap contributors (ODbL). Building heights © Overture Maps Foundation. Elevation: Mapzen/AWS Terrain Tiles (USGS 3DEP). Campus planimetrics, light poles, benches, tree inventory and building records: UNC-Chapel Hill Facilities GIS (gismaps.unc.edu: Simple_Planimetrics, PublicLights, Features, UNCOpenData). UNC's open-data hub lists no license for these layers; fine for a personal project, but ask UNC before redistributing them.

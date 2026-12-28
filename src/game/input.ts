@@ -57,6 +57,9 @@ export class Input {
   /** simulate a one-shot button (touch buttons) */
   press(code: string) { this.pressed.add(code); }
 
+  /** forget held keys (pausing: nothing stays pressed down across the menu) */
+  releaseAll() { this.keys.clear(); this.pressed.clear(); }
+
   /** true once on the frame a key went down */
   hit(code: string) { return this.pressed.has(code); }
 

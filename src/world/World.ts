@@ -157,8 +157,10 @@ export class World {
     }
 
     // --- trees ---
-    // phones: trees skip the shadow pass (by far its biggest cost); buildings, props and people still cast
-    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows && !q.lowPolyTrees, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 700));
+    // phones: trees skip the shadow pass (by far its biggest cost); buildings, props and people still cast.
+    // desktop: 400 m chunks, so the shadow pass and the view cull more of them (-25-30% triangles
+    // against 700 m, for ~80 more instanced draws at most)
+    this.root.add(buildTreeMeshes(this.trees, this.terrain, q.shadows && !q.lowPolyTrees, q.lowPolyTrees, q.lowPolyTrees ? 1300 : 400));
 
     // --- landmarks, phase 2: build the models ---
     const lmRoot = new THREE.Group();

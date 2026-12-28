@@ -52,6 +52,15 @@ export class TitleScreen {
     });
   }
 
+  /** loading or startup failed: show why instead of a bar that never fills */
+  fail(message: string) {
+    this.el.classList.add('failed');
+    this.status.textContent = message;
+    this.btn.textContent = 'Reload';
+    this.btn.disabled = false;
+    this.btn.onclick = () => location.reload();
+  }
+
   hide() {
     this.el.classList.add('out');
     setTimeout(() => this.el.remove(), 600);

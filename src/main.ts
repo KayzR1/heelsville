@@ -12,6 +12,8 @@ import { TitleScreen } from './ui/TitleScreen';
 import { Save } from './game/save';
 import { TouchControls } from './ui/TouchControls';
 import { activeDebugFlags } from './render/debugFlags';
+import { loadSettings } from './game/settings';
+import { PauseMenu } from './ui/PauseMenu';
 
 /**
  * Boot: title card while the campus loads, then a slow flyover behind it
@@ -25,11 +27,35 @@ const debug = params.has('debug');
 
 const peek = new Save().data;
 const title = new TitleScreen(isTouch, peek.completed.length + peek.discovered.length > 0);
-const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => title.progress(f * 0.9));
-const game = new Game(canvas, loaded, { isTouch, debug });
+const settings = loadSettings();
+
+// no WebGL 2: say so plainly instead of a blank page
+const probe = document.createElement('canvas').getContext('webgl2');
+if (!probe) {
+  title.fail('This browser can\'t draw 3D graphics (WebGL 2 is off or unsupported). Try a current Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on.');
+  throw new Error('WebGL 2 unavailable');
+}
+probe.getExtension('WEBGL_lose_context')?.loseContext();
+
+const loaded = await loadCampus(import.meta.env.BASE_URL, (f) => title.progress(f * 0.9)).catch((e) => {
+  title.fail('The campus map didn\'t load. Check your connection and reload the page.');
+  throw e;
+});
+let game: Game;
+try {
+  game = new Game(canvas, loaded, { isTouch, debug, lowGfx: settings.quality === 'auto' ? isTouch : settings.quality === 'low' });
+} catch (e) {
+  title.fail('The 3D view couldn\'t start on this device. Reloading sometimes helps; if not, try the Low graphics setting in another browser.');
+  throw e;
+}
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  game.hud.toast('The graphics driver reset<small>Reload the page to keep playing</small>', 600000);
+});
 const quests = new QuestSystem(game);
 const map = new Minimap(game, quests);
 const touch = new TouchControls(game, canvas);
+const pause = new PauseMenu(game, settings, ui, isTouch);
 if (isTouch) { touch.enable(); game.hud.togglePanel(false); }
 
 if (game.pipeline.opts.post === false) {
@@ -66,8 +92,10 @@ title.hide();
 game.camOverride = null;
 game.locked = false;
 game.unlockAudio();
+game.audio.setMuted(!settings.sound);
+game.canPause = true;
 ui.classList.add('playing');
 canvas.focus();
-game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map · Ram to fly' : 'Q quests · M map · F fly'}</small>`, 4200);
+game.hud.toast(`Find all ${quests.explorer.total} landmarks<small>${isTouch ? 'Tap the minimap for the map · Ram to fly' : 'Q quests · M map · F fly · Esc pause'}</small>`, 4200);
 
-(window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map, touch };
+(window as unknown as { __hv: unknown }).__hv = { game, world: game.world, quests, map, touch, pause };

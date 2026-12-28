@@ -45,6 +45,7 @@ export class Pipeline {
     this.aoMat = new THREE.ShaderMaterial({
       uniforms: {
         tDepth: { value: depth },
+        uDepthPx: { value: new THREE.Vector2() },
         uProj: { value: new THREE.Matrix4() },
         uInvProj: { value: new THREE.Matrix4() },
         uTexel: { value: new THREE.Vector2() },
@@ -59,6 +60,7 @@ export class Pipeline {
         tScene: { value: this.sceneRT.texture },
         tAO: { value: this.aoRT.texture },
         tDepth: { value: depth },
+        uDepthPx: { value: new THREE.Vector2() },
         uTexel: { value: new THREE.Vector2() },
         uPx: { value: new THREE.Vector2() },
         uTime: { value: 0 },
@@ -86,6 +88,8 @@ export class Pipeline {
     this.aoMat!.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1));
     this.outMat!.uniforms.uTexel.value.set(1 / (W >> 1), 1 / (H >> 1));
     this.outMat!.uniforms.uPx.value.set(1 / W, 1 / H);
+    this.aoMat!.uniforms.uDepthPx.value.set(W, H);
+    this.outMat!.uniforms.uDepthPx.value.set(W, H);
   }
 
   render(time: number) {
@@ -133,8 +137,13 @@ const FS_VERT = /* glsl */ `
 const DQ = Number(new URLSearchParams(location.search).get('depthq') || 0);
 /** depth read; ?depthq=N simulates an N-bit depth buffer (to reproduce coarse-depth GPUs) */
 const READ_DEPTH = /* glsl */ `
+  uniform vec2 uDepthPx;
+  // snap to a depth texel center: the half-res AO lands exactly on texel corners,
+  // and which neighbor a nearest-filtered read picks there differs by GPU and
+  // flips row by row on some (the horizontal streaks seen on Macs)
+  vec2 snapUv(vec2 uv) { return (floor(uv * uDepthPx) + 0.5) / uDepthPx; }
   float readDepth(sampler2D t, vec2 uv) {
-    float d = texture2D(t, uv).x;
+    float d = texture2D(t, snapUv(uv)).x;
     ${DQ ? `d = floor(d * ${(2 ** DQ).toFixed(1)} + 0.5) / ${(2 ** DQ).toFixed(1)};` : ''}
     return d;
   }`;
@@ -149,6 +158,7 @@ const AO_FRAG = /* glsl */ `
   ${READ_DEPTH}
 
   vec3 viewPos(vec2 uv) {
+    uv = snapUv(uv); // unproject the texel the depth came from
     float d = readDepth(tDepth, uv);
     vec4 p = uInvProj * vec4(vec3(uv, d) * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;

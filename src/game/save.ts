@@ -29,6 +29,12 @@ export class Save {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* storage full or blocked */ }
   }
 
+  /** forget all progress (quests, landmarks, best time) */
+  reset() {
+    this.data = { completed: [], discovered: [] };
+    try { localStorage.removeItem(KEY); } catch { /* blocked */ }
+  }
+
   isDone(id: string) { return this.data.completed.includes(id); }
   complete(id: string) { if (!this.isDone(id)) { this.data.completed.push(id); this.write(); } }
   hasFound(id: string) { return this.data.discovered.includes(id); }

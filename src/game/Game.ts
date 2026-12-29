@@ -25,6 +25,8 @@ import { createSky } from '../world/materials';
 export interface GameOptions {
   isTouch: boolean;
   debug: boolean;
+  /** phone-grade rendering (defaults to isTouch; the graphics setting can override) */
+  lowGfx?: boolean;
 }
 
 const STEP = 1 / 60;
@@ -65,6 +67,21 @@ export class Game {
   time = 0;
   /** hint line under the view; Game keeps it in step with the mode */
   hint: HTMLElement | null = null;
+  /** while true nothing simulates, renders or sounds (pause menu) */
+  paused = false;
+  /** pausing is only allowed once play has started (not on the title) */
+  canPause = false;
+  /** Esc / P with nothing else to close: toggle the pause menu */
+  pauseHandler: (() => void) | null = null;
+  // adaptive resolution
+  private readonly prLevels: number[];
+  private prIdx: number;
+  /** highest level allowed: lowered when stepping up made things slow again */
+  private prCeil: number;
+  private govT = 0;
+  private govFrames = 0;
+  private govGood = 0;
+  private govCool = 2;
   private acc = 0;
   private readonly clock = new THREE.Clock();
   private readonly debugHud?: HTMLDivElement;
@@ -73,15 +90,20 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, loaded: LoadedCampus, readonly opts: GameOptions) {
     const touch = opts.isTouch;
-    shared.tier = touch ? 'low' : 'high';
+    const low = opts.lowGfx ?? touch;
+    shared.tier = low ? 'low' : 'high';
     // haze that pools in the valleys; must be patched in before any material compiles
-    if (!dbg.nofog) installHeightFog({ baseHeight: 45, falloff: 1 / 70, farFade: touch ? 1700 : 2400 });
+    if (!dbg.nofog) installHeightFog({ baseHeight: 45, falloff: 1 / 70, farFade: low ? 1700 : 2400 });
     // the high tier antialiases in its HDR target instead of the canvas
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: touch, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: low, powerPreference: 'high-performance' });
+    // resolution steps the governor moves between (see govern); start at the top
+    const maxPr = Math.min(devicePixelRatio, low ? 1.5 : 2);
+    this.prLevels = (low ? [0.75, 1, 1.25, 1.5] : [1, 1.25, 1.5, 1.75, 2]).filter((v) => v < maxPr - 0.01).concat(maxPr);
+    this.prIdx = this.prCeil = this.prLevels.length - 1;
+    this.renderer.setPixelRatio(maxPr);
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.shadowMap.enabled = !dbg.noshadow;
-    this.renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     // filmic response: rich golden-hour highlights, no clipped whites
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -96,16 +118,16 @@ export class Game {
     pmrem.dispose();
 
     this.world = new World(loaded, this.scene, {
-      groundTexSize: touch ? 2048 : 4096,
-      groundAtlasSize: touch ? 2048 : 4096,
+      groundTexSize: low ? 2048 : 4096,
+      groundAtlasSize: low ? 2048 : 4096,
       terrainStep: 2,
       shadows: !dbg.noshadow,
-      shadowMapSize: touch ? 1024 : 2048,
-      shadowExtent: touch ? 70 : 140,
+      shadowMapSize: low ? 1024 : 2048,
+      shadowExtent: low ? 70 : 140,
       anisotropy: this.renderer.capabilities.getMaxAnisotropy(),
-      maxTrees: touch ? 2500 : 14000,
-      lowPolyTrees: touch,
-      fogFar: touch ? 1500 : 2200,
+      maxTrees: low ? 2500 : 14000,
+      lowPolyTrees: low,
+      fogFar: low ? 1500 : 2200,
     });
     this.collision = new CollisionWorld(this.world);
     this.input = new Input(canvas);
@@ -117,7 +139,7 @@ export class Game {
     this.ram = new RamMode(this.collision, this.rig, !touch);
     this.scene.add(this.ram.ram.root, this.poof.mesh, this.bursts.object);
     this.scene.add(this.contact.mesh);
-    this.dust = new Dust(touch ? 220 : 700);
+    this.dust = new Dust(low ? 220 : 700);
     this.scene.add(this.dust.points);
     // feet hitting the ground: a puff of path dust and a knock of the camera
     this.walk.onLand = (v) => {
@@ -135,7 +157,7 @@ export class Game {
     this.rig.snapTo(this.walk.focus, Math.PI);
     this.rig.pitch = 0.22;
 
-    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !touch && !dbg.nopost, samples: 0 });
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.camera, { post: !low && !dbg.nopost, samples: 0 });
 
     if (opts.debug) {
       this.debugHud = document.createElement('div');
@@ -150,6 +172,7 @@ export class Game {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.pipeline.setSize(innerWidth, innerHeight);
+    if (this.paused) this.pipeline.render(this.time); // keep the frozen frame behind the menu
   }
 
   start() {
@@ -210,14 +233,64 @@ export class Game {
     this.flashTimer = window.setTimeout(() => this.updateHint(), 2200);
   }
 
+  setPaused(p: boolean) {
+    if (p === this.paused) return;
+    this.paused = p;
+    const ctx = this.audio.ctx;
+    if (ctx) void (p ? ctx.suspend() : ctx.resume());
+    this.input.releaseAll();
+    this.clock.getDelta(); // no time passes while paused
+    this.govT = 0; this.govFrames = 0; this.govCool = 2;
+  }
+
+  /**
+   * Adaptive resolution: every 2 s compare the frame rate with the target and
+   * step the pixel ratio. Stepping up again only after a run of good windows,
+   * and never back to a level that already proved too slow.
+   */
+  private govern() {
+    if (document.hidden) return;
+    const now = performance.now();
+    if (!this.govT) { this.govT = now; this.govFrames = 0; return; }
+    this.govFrames++;
+    if (now - this.govT < 2000) return;
+    const fps = (this.govFrames * 1000) / (now - this.govT); // wall clock: dt is clamped
+    this.govT = now; this.govFrames = 0;
+    if (this.govCool > 0) { this.govCool--; return; }
+    if (fps < 45 && this.prIdx > 0) {
+      if (this.govGood < 0) this.prCeil = this.prIdx - 1; // just stepped up and it didn't hold
+      this.setPrLevel(this.prIdx - 1);
+      this.govGood = 0;
+    } else if (fps > 57) {
+      if (++this.govGood >= 4 && this.prIdx < this.prCeil) { this.setPrLevel(this.prIdx + 1); this.govGood = -1; }
+    } else this.govGood = Math.min(this.govGood, 0);
+  }
+
+  private setPrLevel(i: number) {
+    this.prIdx = i;
+    this.renderer.setPixelRatio(this.prLevels[i]);
+    this.resize();
+    this.govCool = 1;
+  }
+
+  get pixelRatio() { return this.prLevels[this.prIdx]; }
+
   private frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.input.beginFrame();
-    for (const code of ['KeyF', 'KeyE', 'KeyM', 'KeyQ', 'Escape', 'Enter']) {
+    if (this.paused) {
+      if (this.input.hit('Escape') || this.input.hit('KeyP')) this.pauseHandler?.();
+      this.input.endFramePresses();
+      this.input.endFrame();
+      return;
+    }
+    for (const code of ['KeyF', 'KeyE', 'KeyM', 'KeyQ', 'Escape', 'KeyP', 'Enter']) {
       if (!this.input.hit(code)) continue;
       if (this.keyHandlers.some((h) => h(code))) continue;
       if (code === 'KeyF' && !this.locked) this.toggleRam();
+      if ((code === 'Escape' || code === 'KeyP') && this.canPause && !this.camOverride) { this.pauseHandler?.(); return; }
     }
+    if (this.canPause) this.govern();
     this.acc += dt;
     let steps = 0;
     while (this.acc >= STEP && steps < 6) {
@@ -278,6 +351,6 @@ export class Game {
     const fps = (this.frames * 1000) / (now - this.lastFps);
     this.frames = 0; this.lastFps = now;
     const i = this.renderer.info.render, p = this.mode.position;
-    this.debugHud!.textContent = `${fps.toFixed(0)} fps  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${this.mode.name}  x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  y ${p.y.toFixed(1)}`;
+    this.debugHud!.textContent = `${fps.toFixed(0)} fps  ${this.pixelRatio}x  ${i.calls} calls  ${(i.triangles / 1000).toFixed(0)}k tris\n${this.mode.name}  x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  y ${p.y.toFixed(1)}`;
   }
 }
